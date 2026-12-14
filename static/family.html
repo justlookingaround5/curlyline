@@ -241,7 +241,7 @@ function toast(msg,kind){
 // if /api/bootstrap isn't there (older server) so an upgrade can never strand the app.
 async function loadAll(){
   const b=await api('/bootstrap');
-  if(b){applyBootstrap(b);render();return}
+  if(b){applyBootstrap(b);render();loadPeerConns();return}
   await loadAllLegacy();
 }
 function applyBootstrap(b){
@@ -264,6 +264,77 @@ function applyBootstrap(b){
 }
 function mergePhones(list){
   (list||[]).forEach(p=>{const ex=S.phones.find(x=>x.id===p.id);if(ex){if(p.sip_password)ex.sip_password=p.sip_password;ex.mac=p.mac;ex.webrtc=p.webrtc;ex.last_provisioned=p.last_provisioned;ex.provision_secure=p.provision_secure;ex.virtual=p.virtual;if(p.ip_acl!==undefined)ex.ip_acl=p.ip_acl;if(p.family_id!==undefined)ex.family_id=p.family_id;if(p.sip_transport!==undefined)ex.sip_transport=p.sip_transport}});
+}
+// ---- Families on another CurlyLine server (server links) ----
+async function loadPeerConns(){
+  const r=await api('/peer-connections');
+  if(r){S.peerConns=r.connections||[];S.peerServers=r.servers||[];S.thisServer=r.this_server||'';render()}
+}
+async function peerLookup(){
+  const f=S.peerForm||{};const code=(f.code||'').trim().toUpperCase();const server=f.server||(S.peerServers[0]||{}).server;
+  if(!code||!server){toast('Enter the other family’s code.');return}
+  S.peerBusy=true;render();
+  const r=await api('/peer-connections/lookup',{method:'POST',body:JSON.stringify({code:code+'@'+server})});
+  S.peerBusy=false;
+  if(r){S.peerFound={...r,code};S.peerForm={...f,remote:(r.phones[0]||{}).ext||''}}
+  render();
+}
+async function peerRequest(localExt){
+  const f=S.peerForm||{},found=S.peerFound;if(!found||!f.remote||!localExt)return;
+  const r=await api('/peer-connections/request',{method:'POST',body:JSON.stringify({local_ext:localExt,peer_id:found.peer_id,remote_ext:f.remote,code:found.code})});
+  if(r&&r.ok){toast('Request sent. It works once the '+found.family+' family approves.','ok');S.peerFound=null;S.peerForm={};await loadPeerConns()}
+}
+async function peerApprove(c){
+  const r=await api('/peer-connections/approve',{method:'POST',body:JSON.stringify({local_ext:c.local_ext,peer_id:c.peer_id,remote_ext:c.remote_ext})});
+  if(r&&r.ok){toast('Connected. Dial '+r.dial+' to call '+c.remote_name+'.','ok');await loadPeerConns()}
+}
+async function peerRevoke(c,verb){
+  if(!confirm(verb+' the connection between '+c.local_ext+' and '+c.remote_name+'?'))return;
+  const r=await api('/peer-connections/revoke',{method:'POST',body:JSON.stringify({local_ext:c.local_ext,peer_id:c.peer_id,remote_ext:c.remote_ext})});
+  if(r&&r.ok)await loadPeerConns();
+}
+function renderPeerCard(){
+  const servers=S.peerServers||[],conns=S.peerConns||[];
+  if(!servers.length&&!conns.length)return null;
+  const isAdmin=S.user?.role==='admin',myFamily=S.user?.family_id||'';
+  const mine=S.phones.filter(p=>!p.virtual&&(isAdmin||p.family_id===myFamily));
+  const nameOf=id=>{const p=S.phones.find(x=>x.id===id);return p?p.name+' ('+id+')':id};
+  const dim={fontSize:'12px',color:'var(--textDim)'};
+  const f=S.peerForm||(S.peerForm={});
+  if(!f.local&&mine.length)f.local=mine[0].id;
+  const row=c=>{
+    const who=h('div',{style:{flex:'1',minWidth:'0'}},
+      h('div',{style:{fontWeight:'600'}},nameOf(c.local_ext)+' ↔ '+c.remote_name),
+      h('div',{style:dim},c.status==='active'?'Dial '+c.dial+' to call · '+c.server:
+        c.status==='pending_in'?'They asked to connect · '+c.server:'Waiting for their approval · '+c.server));
+    const btns=c.status==='pending_in'?[h('button',{className:'btn btn-sm btn-primary',onClick:()=>peerApprove(c)},'Approve'),h('button',{className:'btn btn-sm btn-ghost',onClick:()=>peerRevoke(c,'Decline')},'Decline')]:
+      [h('button',{className:'btn btn-sm btn-ghost',onClick:()=>peerRevoke(c,c.status==='active'?'Remove':'Cancel')},c.status==='active'?'Remove':'Cancel')];
+    return h('div',{style:{display:'flex',alignItems:'center',gap:'8px',padding:'10px 0',borderBottom:'1px solid var(--border)'}},who,...btns);
+  };
+  const sel=(val,opts,on)=>{const e=h('select',{className:'input',onChange:ev=>on(ev.target.value)},...opts.map(o=>h('option',{value:o[0]},o[1])));e.value=val;return e};
+  let form=null;
+  if(servers.length&&mine.length){
+    const found=S.peerFound;
+    form=h('div',{style:{marginTop:'14px'}},
+      S.myCode?h('div',{style:{...dim,marginBottom:'10px'}},'To let them find you, give them your family code ',h('b',null,S.myCode),' and your server name ',h('b',null,S.thisServer),'.'):null,
+      h('label',{style:dim},'Their family code'),
+      h('input',{className:'input',placeholder:'ABC123',autocapitalize:'characters',value:f.code||'',onInput:e=>{f.code=e.target.value}}),
+      servers.length>1?h('label',{style:dim},'Their server'):null,
+      servers.length>1?sel(f.server||servers[0].server,servers.map(x=>[x.server,x.server]),v=>{f.server=v}):h('div',{style:{...dim,margin:'4px 0 8px'}},'Server: '+servers[0].server),
+      h('button',{className:'btn btn-ghost',style:{width:'100%'},disabled:S.peerBusy?'':null,onClick:peerLookup},S.peerBusy?'Looking…':'Find their phones'),
+      found?h('div',{style:{background:'var(--card2)',borderRadius:'8px',padding:'12px',marginTop:'12px'}},
+        h('div',{style:{fontWeight:'600',marginBottom:'8px'}},'The '+found.family+' family'),
+        found.phones.length?h('div',null,
+          h('label',{style:dim},'Their phone'),sel(f.remote,found.phones.map(x=>[x.ext,x.name]),v=>{f.remote=v}),
+          h('label',{style:dim},'Your phone'),sel(f.local,mine.map(x=>[x.id,x.name+' ('+x.id+')']),v=>{f.local=v}),
+          h('button',{className:'btn btn-primary',style:{width:'100%',marginTop:'8px'},onClick:()=>peerRequest(f.local)},'Ask to connect')):
+          h('div',{style:dim},'That family has no phones to connect yet.')):null);
+  }
+  return h('div',{className:'card'},
+    h('div',{className:'card-title'},'🌐 Families on another server'),
+    h('div',{style:{...dim,marginBottom:'8px'}},'Connect a phone here with a phone on another family’s own Curly Line. Both sides must approve.'),
+    conns.length?h('div',null,...conns.map(row)):h('div',{className:'empty'},'No connections to other servers yet.'),
+    form);
 }
 async function loadAllLegacy(){
   const [st,ph,sd,qh,calls,conn,wl,ct]=await Promise.all([
@@ -528,7 +599,8 @@ function downloadVCard(name,ext,did){
 function printDialCard(p){
   const targets=S.connections.filter(c=>c.status==='active'&&(c.phone_a===p.id||c.phone_b===p.id))
     .map(c=>c.phone_a===p.id?{ext:c.phone_b,name:c.phone_b_name}:{ext:c.phone_a,name:c.phone_a_name})
-    .filter(t=>t.ext!=='100');
+    .filter(t=>t.ext!=='100')
+    .concat((S.peerConns||[]).filter(c=>c.status==='active'&&c.local_ext===p.id&&c.dial).map(c=>({ext:c.dial,name:c.remote_name})));
   const seen=new Set();const rows=targets.filter(t=>!seen.has(t.ext)&&seen.add(t.ext)).sort((a,b)=>a.ext.localeCompare(b.ext))
     .map(t=>'<div class="row"><span class="ext">'+esc(t.ext)+'</span><span class="name">'+esc(phoneName(t.ext)||t.name)+'</span></div>').join('');
   if(!rows){alert('No connections yet — connect this phone to someone first.');return}
@@ -536,7 +608,7 @@ function printDialCard(p){
   w.document.write('<html><head><title>'+esc(p.name)+' — Dial Card</title><style>body{font-family:Georgia,\'Times New Roman\',serif;background:#fffdf6;color:#3a2f1e;padding:36px 40px;max-width:430px;margin:0 auto}h1{font-size:24px;color:#a87c24;margin:0 0 2px}h2{font-size:15px;font-weight:normal;color:#8a7350;margin:0 0 20px;font-style:italic}.row{display:flex;align-items:baseline;gap:16px;padding:12px 0;border-bottom:1px dashed #d8c9a8}.ext{font-size:34px;font-weight:bold;letter-spacing:3px;min-width:86px}.name{font-size:19px}.foot{margin-top:22px;font-size:12px;color:#8a7350;text-align:center}.no911{margin-top:20px;border:2px solid #b3452e;border-radius:8px;padding:10px 14px;color:#b3452e;font-size:14px;font-weight:bold;text-align:center}@media print{body{padding:10px 16px}}</style></head><body><h1>&#128222; '+esc(p.name)+'&rsquo;s Phone</h1><h2>Who can I call?</h2>'+rows+'<div class="no911">&#9888; 911 is DISABLED on this phone<br><span style="font-weight:normal;font-size:12px">In an emergency, use a grown-up&rsquo;s cell phone</span></div><div class="foot">Curly Line &middot; pick up the phone and dial &middot; made with &hearts; for our family</div><scr'+'ipt>setTimeout(()=>window.print(),300)</scr'+'ipt></body></html>');
   w.document.close()}
 function svgIcon(n){const d=document.createElement('div');d.innerHTML=icons[n];return d.firstChild}
-function phoneName(ext){const p=S.phones.find(x=>x.id===ext);if(p)return p.name;const d=String(ext).replace(/\D/g,'').slice(-10);if(d.length===10){const w=(S.pstnWL&&S.pstnWL.whitelist||[]).find(x=>String(x.cell).replace(/\D/g,'').slice(-10)===d);if(w)return w.name;const f=(S.fwds||[]).find(x=>String(x.cell).replace(/\D/g,'').slice(-10)===d);if(f)return f.name;return '('+d.slice(0,3)+') '+d.slice(3,6)+'-'+d.slice(6)}return ext}
+function phoneName(ext){const p=S.phones.find(x=>x.id===ext);if(p)return p.name;const pc=(S.peerConns||[]).find(c=>c.dial===ext);if(pc)return pc.remote_name;const d=String(ext).replace(/\D/g,'').slice(-10);if(d.length===10){const w=(S.pstnWL&&S.pstnWL.whitelist||[]).find(x=>String(x.cell).replace(/\D/g,'').slice(-10)===d);if(w)return w.name;const f=(S.fwds||[]).find(x=>String(x.cell).replace(/\D/g,'').slice(-10)===d);if(f)return f.name;return '('+d.slice(0,3)+') '+d.slice(3,6)+'-'+d.slice(6)}return ext}
 function fmtDuration(s){if(!s)return'—';const m=Math.floor(s/60),sec=s%60;return m>0?m+'m '+sec+'s':sec+'s'}
 function fmtTime(ts){
   if(!ts)return'';
@@ -572,7 +644,7 @@ function fmtSnoozeUntil(ts){
 function pendingCount(){
   const myFamily=S.user?.family_id||'';
   const myFamilyPhoneIds=new Set(S.phones.filter(p=>p.family_id===myFamily).map(p=>p.id));
-  return S.connections.filter(c=>c.status==='pending'&&c.type!=='family'&&!myFamilyPhoneIds.has(c.requested_by)).length;
+  return S.connections.filter(c=>c.status==='pending'&&c.type!=='family'&&!myFamilyPhoneIds.has(c.requested_by)).length+(S.peerConns||[]).filter(c=>c.status==='pending_in').length;
 }
 
 // ============================================================
@@ -735,7 +807,7 @@ function renderConnections(){
   const myFamilyPhoneIds=new Set(S.phones.filter(p=>p.family_id===myFamily).map(p=>p.id));
   const familyConns=S.connections.filter(c=>c.type==='family');
   const guestConns=S.connections.filter(c=>c.type!=='family');
-  const pending=guestConns.filter(c=>c.status==='pending'&&!myFamilyPhoneIds.has(c.requested_by));
+  const pending=guestConns.filter(c=>c.status==='pending'&&!myFamilyPhoneIds.has(c.requested_by)).concat((S.peerConns||[]).filter(c=>c.status==='pending_in'));
 
   function renderConnItem(c,isFamilyType){
     const statusLabel={active:'● Connected',pending:'◐ Pending',none:'○ Not Connected',revoked:'✕ Disconnected'}[c.status]||c.status;
@@ -842,6 +914,7 @@ function renderConnections(){
       h('label',{style:{fontSize:'12px',color:'var(--textDim)'}},'Enter another family’s code'),
       (()=>{const inp=h('input',{className:'input',placeholder:'ABC123',autocapitalize:'characters',value:S.pairCode||'',onInput:e=>{S.pairCode=e.target.value}});
         return h('div',null,inp,h('button',{className:'btn btn-primary',style:{width:'100%'},onClick:()=>pairFamily(S.pairCode)},'Connect'))})()):null,
+    renderPeerCard(),
     h('div',{className:'card',style:{textAlign:'center'}},h('div',{style:{fontSize:'13px',color:'var(--textDim)',marginBottom:'10px'}},'Know a family that wants their own Curly Line?'),h('button',{className:'btn btn-primary',onClick:copyInviteLink},'📋 Copy Invite Link')));
 }
 

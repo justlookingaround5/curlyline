@@ -54,3 +54,7 @@ Things only the person can do: buy the domain, server, box and trunk; change DNS
 - Do not remove or weaken the 911 message.
 - After changing `cldialplan.py` or `clprovision.py`, run `python3 -m unittest discover -s tests` before restarting the app.
 - Do not enable outbound calling to regular numbers without the person's explicit request.
+
+## Linking to another CurlyLine server
+
+Read `docs/SERVER-LINKS.md`. Both servers need a real certificate and port 5092/tcp open. The admin creates or enters an invite in the admin app (Boxes tab); parents then connect phones from the Connect tab.

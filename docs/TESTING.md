@@ -44,10 +44,11 @@ Tested between two real servers with software phones (32 unit tests cover the ge
 - Connection request: a parent on server A looks up a family on server B by pairing code, requests a connection, and a parent on B approves. A wrong pairing code, a request without a code, and an approval attempted from the requesting side were all refused.
 - Calls: before approval the number does not exist. After approval the call was answered across the link, in both directions, and the called phone saw a local number it can dial back. A second phone on the calling server that was not approved was refused.
 - A dishonest server: calls sent across the link with a caller ID that was not approved, and to an outside phone number, were hung up by the receiving server before any phone rang.
-- Snooze on the called phone blocks calls from the other server too.
+- Snooze and quiet hours on the called phone block calls from the other server too.
+- Parent app, in a browser on both servers: one parent looked up the other family by code and asked to connect; the other parent approved; the call then went through. A parent was refused when acting on another family's phone.
 - Revoking from one side removed the connection and the number on both servers.
 
-Not tested: quiet hours across a link, more than two servers, servers behind home routers, audio quality over long distances, and the parent app (there is no screen for this yet).
+Not tested: more than two servers, servers behind home routers, audio quality over long distances, and real Grandstream boxes calling across a link (all link calls used software phones).
 
 ## Not tested on a clean install
 

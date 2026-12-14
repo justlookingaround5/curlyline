@@ -22,9 +22,15 @@ Two families who each run their own CurlyLine server can let chosen phones call 
 - Port 5092/tcp open on both servers.
 - `app.<domain>` must reach the CurlyLine app on both servers.
 
-## API (until the parent app has a screen)
+## In the parent app
 
-All of these need a signed-in parent or admin.
+Once the servers are linked, a card called "Families on another server" appears on the Connect tab. It shows your family code and server name to give to the other family, a box to enter their code, and the list of connections with Approve, Decline and Remove buttons. An approved connection shows the number to dial, and that number is included on the printable dial card.
+
+Each server picks its own number for the other phone, so the two families will usually dial different numbers to reach each other.
+
+## API
+
+All of these need a signed-in parent or admin. Parents can act only on their own family's phones.
 
 | Call | What it does |
 |---|---|

@@ -544,7 +544,8 @@ def register(app, req_admin, apply_config, client_ip, get_user):
                 out.append({"local_ext": c["local_ext"], "peer_id": c["peer_id"], "server": c["domain"],
                             "remote_ext": c["remote_ext"], "remote_name": c["remote_name"], "status": c["status"],
                             "dial": a["alias_ext"] if (a and c["status"] == "active") else None})
-            return {"connections": out}
+            servers = [{"peer_id": r["id"], "server": r["domain"]} for r in active_peers(db)]
+            return {"connections": out, "this_server": DOMAIN, "servers": servers}
         finally:
             db.close()
 

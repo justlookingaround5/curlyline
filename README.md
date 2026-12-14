@@ -90,7 +90,6 @@ After an intended change to the generated configuration, refresh the snapshots w
 - Scripts assume the install lives at `/opt/curlyline`.
 - The box configuration template has been bench-tested on specific firmware versions noted in `clprovision.py`. Grandstream setting numbers differ between hardware generations; verify on a spare box before trusting a change.
 - Grandstream firmware and configuration templates are not included. Get them from Grandstream.
-- Calling between two separately run servers works but has no parent-app screen yet. Admins link the servers (admin app, Boxes tab); connecting two phones across the link is done through the API for now. See `docs/SERVER-LINKS.md`.
 
 ## License
 
