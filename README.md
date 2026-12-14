@@ -1,0 +1,84 @@
+# CurlyLine
+
+A private phone network for kids and family. Each house gets an ordinary corded or cordless phone plugged into a small adapter box. Kids can call only the people their parents have approved, by dialing a three-digit extension. Parents manage everything from a web app.
+
+This is the code behind one family's working system, published as a **reference implementation**.
+
+**No help is offered.** There is no support, no issue tracker, and no promise that questions, pull requests or emails will be answered. Take it, fork it, and make it yours.
+
+The code runs one real system every day, but the setup guide has not been tested on an empty server from start to finish. Expect gaps: Asterisk settings beyond the two generated files and the fail2ban jail are not included. Expect to read code, and expect to adapt it.
+
+## Read this first
+
+- **No 911.** This system cannot place emergency calls. Dialing 911 plays a recorded message saying so. Do not make it anyone's only phone, and tell every household that uses it.
+- **Caller ID is not authentication.** Inbound calls from regular phone numbers are allowed by matching the caller's number against an approved list. Caller ID can be forged. Treat the approved list as a spam filter for a kids' phone, not as security.
+- **You run a server on the public internet.** You are responsible for patching it, backing it up, and paying for it.
+- **You pay for phone service.** Calls between houses are free. Calls to and from regular phone numbers go through a SIP trunk provider that bills you.
+
+## What it does
+
+- Three-digit extensions between houses, with no reach to the outside world by default.
+- Parent-approved connections: two phones can call each other only when both families agree. Families pair with a code before they can see or request each other's phones.
+- Quiet hours and snooze per phone.
+- Optional inbound calls from approved cell numbers, and optional "dial 9" outbound calling for chosen phones (grandparents, for example).
+- A parent web app (installable on a phone's home screen) and an admin app.
+- Remote configuration of the adapter boxes, so you never need to visit a house after setup.
+- Monitoring that emails you when a box or the trunk goes offline.
+
+## How it fits together
+
+```
+ phone ── adapter box ──┐
+ phone ── adapter box ──┼── internet ── your server ── SIP trunk ── regular phone network
+ phone ── adapter box ──┘                (Asterisk + this app)
+```
+
+| Piece | What this project uses |
+|---|---|
+| Server | A small Linux VPS (1 GB RAM is plenty), Ubuntu 24.04 |
+| Phone system | Asterisk 20 (PJSIP) |
+| Adapter boxes | Grandstream HT801 / HT802 (analog phone to SIP) |
+| SIP trunk (optional) | Telnyx; any provider that supports SIP registration should work with small changes |
+| App | Python, FastAPI, SQLite, plain HTML and JavaScript, behind nginx |
+
+The app owns Asterisk's `pjsip.conf` and `extensions.conf`. Every change in the web app regenerates both files and reloads Asterisk. If a reload loses most of the dial plan, the app restores the previous files automatically.
+
+## Code layout
+
+| File | Purpose |
+|---|---|
+| `server.py` | Web app and API routes |
+| `clcore.py` | Paths, database, sessions, shared helpers |
+| `cldialplan.py` | Generates the Asterisk configuration and applies it safely |
+| `clprovision.py` | Generates Grandstream box configuration |
+| `clpstn.py` | Approved-number and contact helpers |
+| `static/` | Parent app, admin app, landing page |
+| `scripts/` | Setup, box onboarding, monitoring, backup |
+| `deploy/` | Sample nginx, systemd, cron and environment files |
+| `tests/` | Unit tests with snapshot files of the generated configuration |
+
+## Getting started
+
+1. [Build guide](docs/BUILD-GUIDE.md): set up the server.
+2. [Box setup](docs/BOX-SETUP.md): prepare an adapter box and get its first call working.
+3. [Handsets and home networks](docs/HANDSETS-AND-NETWORKS.md): which phones work, and which internet providers cause trouble.
+
+Run the tests with:
+
+```
+python3 -m unittest discover -s tests
+```
+
+After an intended change to the generated configuration, refresh the snapshots with `UPDATE_GOLDEN=1 python3 -m unittest discover -s tests` and review the diff before committing.
+
+## Known rough edges
+
+- The SIP trunk is configured by editing one database row; there is no screen for it.
+- Alert email uses the Gmail API with an OAuth refresh token. Swapping in SMTP means editing one function in `clcore.py` and one in `scripts/monitor.py`.
+- Scripts assume the install lives at `/opt/curlyline`.
+- The box configuration template has been bench-tested on specific firmware versions noted in `clprovision.py`. Grandstream setting numbers differ between hardware generations; verify on a spare box before trusting a change.
+- Grandstream firmware and configuration templates are not included. Get them from Grandstream.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

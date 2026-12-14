@@ -1,0 +1,6 @@
+data/
+backups/
+config.env
+__pycache__/
+*.pyc
+*.bak

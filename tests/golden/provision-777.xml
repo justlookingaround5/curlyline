@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<gs_provision version="1">
+<mac>000b82aaaa02</mac>
+<config version="1">
+<!-- Account 1 (FXS Port 1) -->
+<P271>1</P271>
+<P270>Jones Kids</P270>
+<P47>203.0.113.10:35777</P47>
+<P35>777</P35>
+<P36>777</P36>
+<P34>pw777</P34>
+<P3>Jones Kids</P3>
+<!-- SIP Registration ON. P31 is a BOOLEAN (bench XML export 2026-07-20): we mis-fed it
+     the server IP until then; the box coerced it to 1 so registration accidentally worked. -->
+<P31>1</P31>
+<!-- Register Expiration in MINUTES (P32). NOTE: P130 below is SIP TRANSPORT, not registration:
+     it was mis-set to 30 here until 2026-07-15 (invalid enum value, boxes fell back to UDP). -->
+<P32>2</P32>
+<!-- SIP Transport: 0=UDP 1=TCP 2=TLS -->
+<P130>0</P130>
+<!-- UDP-alt CGNAT keepalive + local SIP port off 5060 (T-Mobile source-port dodge; P40=Local SIP Port, revert to 5060 to undo) -->
+<P52>2</P52>
+<P84>20</P84>
+<P40>35777</P40>
+<!-- resilience standard: syslog + TR-069 off -->
+<P207>203.0.113.10</P207>
+<P208>2</P208>
+<P1409>0</P1409>
+<!-- nightly reboot (V2 freeze insurance) -->
+<P21929>1</P21929>
+<P21930>3</P21930>
+<!-- lean offer: drop unused SIP headers (Privacy / P-Preferred-Identity /
+     P-Access-Network-Info / P-Emergency-Info) -->
+<P2338>1</P2338>
+<P2339>1</P2339>
+<P26058>0</P26058>
+<P26059>0</P26059>
+<!-- Audio Codecs: PCMU + PCMA only (lean offer; slots 3-8 = PCMA duplicates) -->
+<P57>0</P57>
+<P58>8</P58>
+<P59>8</P59>
+<P60>8</P60>
+<P61>8</P61>
+<P62>8</P62>
+<P46>8</P46>
+<P98>8</P98>
+<!-- Preferred DTMF: RFC2833 -->
+<P73>101</P73>
+<!-- Disable Account 2 -->
+<P401>0</P401>
+<!-- Admin password -->
+<P2>adm777</P2>
+<!-- NTP Server -->
+<P30>pool.ntp.org</P30>
+<!-- Automatic upgrade ON (P194=1), check interval P193 in MINUTES (min 60 => hourly).
+     This is the remote-recovery safety net: box re-pulls config hourly on its own. -->
+<P194>1</P194>
+<!-- P22296 = the Automatic Upgrade key on V2 fw (P194 is V1-only, absent from device
+     exports). Enum SETTLED EMPIRICALLY on the bench 2026-07-20 by setting the UI and
+     exporting: 0=No, 1=Check at a Period of Time (every P193 min), 2=Check Every Day,
+     3=Check Every Week. MUST be 1 for the hourly self-heal loop — we briefly served 2
+     (a misread of an earlier export taken while the box was in Day mode) and the box
+     visibly flipped to "Check Every Day" after pulling it. P194=1 above kept for V1. -->
+<P22296>1</P22296>
+<P193>1440</P193>
+<!-- P238=0: always check firmware/provisioning at boot (later firmware may default to
+     "Always Skip"); P4595=1: keep FXS Port 1 enabled (1.0.7.5+ flips its default to 0). -->
+<P238>0</P238>
+<P4595>1</P4595>
+<!-- Firmware server = config server: we serve no firmware, so checks 404 harmlessly
+     and the box can never auto-flash itself from grandstream.com -->
+<P192>provision.example.com/provision/TESTTOKEN</P192>
+<P237>provision.example.com/provision/TESTTOKEN</P237>
+<!-- P212 (Upgrade Via) deliberately NOT served: enum conflicts between doc eras (V1 template
+     says 4=FTPS, V2 web UI behaves as if 4=HTTPS). Omitting preserves the box's in-person
+     browser-set HTTPS, which is proven working. Set Upgrade Via only ever via web UI/bench. -->
+</config>
+</gs_provision>

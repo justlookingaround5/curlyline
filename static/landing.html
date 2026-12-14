@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Curly Line — A Private Phone Network for Kids & Family</title>
+  <meta name="description" content="CurlyLine is a private VoIP phone service where kids get their own phone number and can only call family-approved contacts. Parents control everything.">
+  <style>
+    *, *::before, *::after {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    :root {
+      --bg: #1a1510;
+      --bg-subtle: #1e1914;
+      --card: #241f18;
+      --card-hover: #2c2620;
+      --warm: #d4a853;
+      --warm-dim: #b8923f;
+      --green: #5cb85c;
+      --green-dim: #4a9a4a;
+      --text: #e8dcc8;
+      --textDim: #9e9486;
+      --border: rgba(212, 168, 83, 0.12);
+      --glow: rgba(212, 168, 83, 0.06);
+    }
+
+    html {
+      scroll-behavior: smooth;
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+      font-family: -apple-system, system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    /* ── Scroll Animations ── */
+    .fade-up {
+      opacity: 0;
+      transform: translateY(32px);
+      transition: opacity 0.7s ease-out, transform 0.7s ease-out;
+    }
+
+    .fade-up.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .stagger-1 { transition-delay: 0.05s; }
+    .stagger-2 { transition-delay: 0.10s; }
+    .stagger-3 { transition-delay: 0.15s; }
+    .stagger-4 { transition-delay: 0.20s; }
+    .stagger-5 { transition-delay: 0.25s; }
+    .stagger-6 { transition-delay: 0.30s; }
+
+    /* ── Layout ── */
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    section {
+      padding: 96px 0;
+    }
+
+    /* ── Navigation ── */
+    nav {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 100;
+      background: rgba(26, 21, 16, 0.85);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--border);
+      transition: box-shadow 0.3s ease;
+    }
+
+    nav.scrolled {
+      box-shadow: 0 4px 24px rgba(0, 0, 0, 0.3);
+    }
+
+    .nav-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 24px;
+      height: 64px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .nav-brand {
+      font-size: 1.2rem;
+      font-weight: 700;
+      color: var(--text);
+      text-decoration: none;
+      letter-spacing: -0.01em;
+    }
+
+    .nav-brand span {
+      color: var(--warm);
+    }
+
+    .nav-cta {
+      display: inline-flex;
+      align-items: center;
+      padding: 8px 20px;
+      background: var(--warm);
+      color: var(--bg);
+      font-size: 0.875rem;
+      font-weight: 600;
+      border-radius: 8px;
+      text-decoration: none;
+      transition: background 0.2s ease, transform 0.15s ease;
+    }
+
+    .nav-cta:hover {
+      background: var(--warm-dim);
+      transform: translateY(-1px);
+    }
+
+    /* ── Hero ── */
+    .hero {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding-top: 64px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .hero::before {
+      content: '';
+      position: absolute;
+      top: -40%;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 800px;
+      height: 800px;
+      background: radial-gradient(circle, rgba(212, 168, 83, 0.07) 0%, transparent 70%);
+      pointer-events: none;
+    }
+
+    .hero-content {
+      position: relative;
+      z-index: 1;
+      max-width: 720px;
+      padding: 0 24px;
+    }
+
+    .hero-emoji {
+      font-size: 4.5rem;
+      display: block;
+      margin-bottom: 24px;
+      animation: float 4s ease-in-out infinite;
+    }
+
+    @keyframes float {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-12px); }
+    }
+
+    .hero h1 {
+      font-size: clamp(2.5rem, 7vw, 4.5rem);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+      margin-bottom: 20px;
+      background: linear-gradient(135deg, var(--text) 0%, var(--warm) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .hero .tagline {
+      font-size: clamp(1.1rem, 2.5vw, 1.4rem);
+      color: var(--textDim);
+      max-width: 520px;
+      margin: 0 auto 40px;
+      line-height: 1.5;
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 16px 36px;
+      background: linear-gradient(135deg, var(--warm) 0%, var(--warm-dim) 100%);
+      color: var(--bg);
+      font-size: 1.1rem;
+      font-weight: 700;
+      border: none;
+      border-radius: 12px;
+      text-decoration: none;
+      cursor: pointer;
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+      box-shadow: 0 4px 24px rgba(212, 168, 83, 0.25);
+    }
+
+    .btn-primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 32px rgba(212, 168, 83, 0.35);
+    }
+
+    .btn-primary:active {
+      transform: translateY(0);
+    }
+
+    .hero-scroll-hint {
+      position: absolute;
+      bottom: 32px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: var(--textDim);
+      font-size: 0.8rem;
+      opacity: 0.5;
+      animation: pulse-down 2s ease-in-out infinite;
+    }
+
+    @keyframes pulse-down {
+      0%, 100% { transform: translateX(-50%) translateY(0); opacity: 0.5; }
+      50% { transform: translateX(-50%) translateY(6px); opacity: 0.8; }
+    }
+
+    /* ── Section Headers ── */
+    .section-label {
+      display: inline-block;
+      font-size: 0.8rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--warm);
+      margin-bottom: 12px;
+    }
+
+    .section-title {
+      font-size: clamp(1.8rem, 4vw, 2.5rem);
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+      margin-bottom: 16px;
+    }
+
+    .section-subtitle {
+      font-size: 1.1rem;
+      color: var(--textDim);
+      max-width: 600px;
+      line-height: 1.6;
+    }
+
+    .section-header {
+      text-align: center;
+      margin-bottom: 64px;
+    }
+
+    .section-header .section-subtitle {
+      margin: 0 auto;
+    }
+
+    /* ── What is CurlyLine ── */
+    .what-section {
+      background: linear-gradient(180deg, var(--bg) 0%, var(--bg-subtle) 50%, var(--bg) 100%);
+    }
+
+    .what-content {
+      max-width: 760px;
+      margin: 0 auto;
+      text-align: center;
+    }
+
+    .what-content .description {
+      font-size: clamp(1.05rem, 2vw, 1.2rem);
+      color: var(--textDim);
+      line-height: 1.8;
+      margin-bottom: 32px;
+    }
+
+    .what-content .description strong {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .what-highlights {
+      display: flex;
+      justify-content: center;
+      gap: 32px;
+      flex-wrap: wrap;
+      margin-top: 40px;
+    }
+
+    .what-highlight {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--text);
+      font-size: 0.95rem;
+      font-weight: 500;
+    }
+
+    .what-highlight .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--green);
+      flex-shrink: 0;
+    }
+
+    /* ── Features Grid ── */
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+    }
+
+    @media (max-width: 900px) {
+      .features-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
+    @media (max-width: 580px) {
+      .features-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .feature-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 32px 28px;
+      transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .feature-card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, var(--warm), transparent);
+      opacity: 0;
+      transition: opacity 0.3s ease;
+    }
+
+    .feature-card:hover {
+      transform: translateY(-4px);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
+      border-color: rgba(212, 168, 83, 0.2);
+    }
+
+    .feature-card:hover::before {
+      opacity: 1;
+    }
+
+    .feature-emoji {
+      font-size: 2.2rem;
+      display: block;
+      margin-bottom: 16px;
+    }
+
+    .feature-card h3 {
+      font-size: 1.1rem;
+      font-weight: 700;
+      margin-bottom: 8px;
+      letter-spacing: -0.01em;
+    }
+
+    .feature-card p {
+      font-size: 0.92rem;
+      color: var(--textDim);
+      line-height: 1.6;
+    }
+
+    /* ── How It Works ── */
+    .how-section {
+      background: linear-gradient(180deg, var(--bg) 0%, var(--bg-subtle) 50%, var(--bg) 100%);
+    }
+
+    .steps {
+      max-width: 700px;
+      margin: 0 auto;
+      position: relative;
+    }
+
+    .steps::before {
+      content: '';
+      position: absolute;
+      left: 28px;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: linear-gradient(180deg, var(--warm), rgba(212, 168, 83, 0.15));
+    }
+
+    @media (max-width: 580px) {
+      .steps::before {
+        left: 22px;
+      }
+    }
+
+    .step {
+      display: flex;
+      gap: 28px;
+      align-items: flex-start;
+      padding: 24px 0;
+      position: relative;
+    }
+
+    .step:last-child {
+      padding-bottom: 0;
+    }
+
+    .step-number {
+      width: 56px;
+      height: 56px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--card);
+      border: 2px solid var(--warm);
+      border-radius: 50%;
+      font-size: 1.2rem;
+      font-weight: 800;
+      color: var(--warm);
+      position: relative;
+      z-index: 1;
+    }
+
+    @media (max-width: 580px) {
+      .step-number {
+        width: 44px;
+        height: 44px;
+        font-size: 1rem;
+      }
+      .step {
+        gap: 20px;
+      }
+    }
+
+    .step-content {
+      padding-top: 8px;
+    }
+
+    .step-content h3 {
+      font-size: 1.15rem;
+      font-weight: 700;
+      margin-bottom: 6px;
+      letter-spacing: -0.01em;
+    }
+
+    .step-content p {
+      font-size: 0.95rem;
+      color: var(--textDim);
+      line-height: 1.6;
+    }
+
+    /* ── CTA Banner ── */
+    .cta-section {
+      padding: 80px 0;
+    }
+
+    .cta-banner {
+      background: linear-gradient(135deg, var(--card) 0%, rgba(36, 31, 24, 0.8) 100%);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 64px 40px;
+      text-align: center;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .cta-banner::before {
+      content: '';
+      position: absolute;
+      top: -50%;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 600px;
+      height: 600px;
+      background: radial-gradient(circle, rgba(212, 168, 83, 0.05) 0%, transparent 70%);
+      pointer-events: none;
+    }
+
+    .cta-banner > * {
+      position: relative;
+      z-index: 1;
+    }
+
+    .cta-banner h2 {
+      font-size: clamp(1.6rem, 3.5vw, 2.2rem);
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin-bottom: 12px;
+    }
+
+    .cta-banner p {
+      color: var(--textDim);
+      font-size: 1.05rem;
+      margin-bottom: 32px;
+      max-width: 480px;
+      margin-left: auto;
+      margin-right: auto;
+    }
+
+    /* ── Footer ── */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 40px 0;
+      text-align: center;
+    }
+
+    .footer-heart {
+      font-size: 0.95rem;
+      color: var(--textDim);
+      margin-bottom: 8px;
+    }
+
+    .footer-copy {
+      font-size: 0.8rem;
+      color: rgba(158, 148, 134, 0.6);
+    }
+
+    /* ── Divider ── */
+    .divider {
+      width: 48px;
+      height: 3px;
+      background: linear-gradient(90deg, var(--warm), var(--warm-dim));
+      border-radius: 2px;
+      margin: 0 auto 24px;
+    }
+
+    /* ── Responsive Spacing ── */
+    @media (max-width: 768px) {
+      section {
+        padding: 72px 0;
+      }
+
+      .section-header {
+        margin-bottom: 48px;
+      }
+
+      .cta-banner {
+        padding: 48px 24px;
+      }
+
+      .what-highlights {
+        flex-direction: column;
+        align-items: center;
+        gap: 16px;
+      }
+    }
+
+    /* ── Selection ── */
+    ::selection {
+      background: rgba(212, 168, 83, 0.3);
+      color: var(--text);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Navigation -->
+  <nav id="nav">
+    <div class="nav-inner">
+      <a href="#" class="nav-brand">📞 <span>Curly</span> Line</a>
+      <a href="/request" class="nav-cta">Request a Line</a>
+    </div>
+  </nav>
+
+  <!-- Hero -->
+  <section class="hero" id="hero">
+    <div class="hero-content">
+      <span class="hero-emoji" aria-hidden="true">📞</span>
+      <h1>Curly Line</h1>
+      <p class="tagline">A private phone network for kids & family</p>
+      <a href="/request" class="btn-primary">Request a Line &rarr;</a>
+    </div>
+    <div class="hero-scroll-hint" aria-hidden="true">&#9660; Scroll to learn more</div>
+  </section>
+
+  <!-- What is CurlyLine -->
+  <section class="what-section" id="what">
+    <div class="container">
+      <div class="what-content fade-up">
+        <span class="section-label">What is CurlyLine?</span>
+        <h2 class="section-title">A real phone system built for families</h2>
+        <p class="description">
+          CurlyLine is a <strong>private VoIP phone service</strong> designed from the ground up for kids and families.
+          Your child gets their own real phone number on a dedicated hardware phone or any browser &mdash;
+          but they can <strong>only call and receive calls from family-approved contacts</strong>.
+          No strangers, no spam, no surprises. Parents control every connection, set quiet hours,
+          and manage the entire network from a simple dashboard.
+        </p>
+        <div class="what-highlights">
+          <div class="what-highlight"><span class="dot"></span> Real phone numbers</div>
+          <div class="what-highlight"><span class="dot"></span> Parent-controlled contacts</div>
+          <div class="what-highlight"><span class="dot"></span> No social media, no texting strangers</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Features -->
+  <section id="features">
+    <div class="container">
+      <div class="section-header fade-up">
+        <span class="section-label">Features</span>
+        <h2 class="section-title">Everything a family phone needs</h2>
+        <p class="section-subtitle">Designed to keep things simple for kids and powerful for parents.</p>
+      </div>
+      <div class="features-grid">
+        <div class="feature-card fade-up stagger-1">
+          <span class="feature-emoji" aria-hidden="true">🔒</span>
+          <h3>Safe by Design</h3>
+          <p>Only approved contacts can call in or out. Parents manage all connections through a simple dashboard.</p>
+        </div>
+        <div class="feature-card fade-up stagger-2">
+          <span class="feature-emoji" aria-hidden="true">📞</span>
+          <h3>Real Phone Calls</h3>
+          <p>Crystal clear VoIP calls on dedicated hardware phones or any web browser. No app downloads required.</p>
+        </div>
+        <div class="feature-card fade-up stagger-3">
+          <span class="feature-emoji" aria-hidden="true">🌙</span>
+          <h3>Quiet Hours</h3>
+          <p>Schedule when phones go silent. No late-night calls, no early-morning wake-ups. You set the rules.</p>
+        </div>
+        <div class="feature-card fade-up stagger-4">
+          <span class="feature-emoji" aria-hidden="true">📱</span>
+          <h3>Works Everywhere</h3>
+          <p>Use a hardware desk phone, open the web browser, or install the iOS/Android PWA. Your choice.</p>
+        </div>
+        <div class="feature-card fade-up stagger-5">
+          <span class="feature-emoji" aria-hidden="true">💬</span>
+          <h3>Voicemail</h3>
+          <p>When someone can't pick up, callers can leave a voice message. Kids can listen and call back when ready.</p>
+        </div>
+        <div class="feature-card fade-up stagger-6">
+          <span class="feature-emoji" aria-hidden="true">👨‍👩‍👧‍👦</span>
+          <h3>Family Controlled</h3>
+          <p>Parents approve every connection, manage all phones, set schedules, and oversee the entire network.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- How It Works -->
+  <section class="how-section" id="how">
+    <div class="container">
+      <div class="section-header fade-up">
+        <span class="section-label">How It Works</span>
+        <h2 class="section-title">Up and running in three steps</h2>
+        <p class="section-subtitle">We handle the technical setup so your family can start calling.</p>
+      </div>
+      <div class="steps">
+        <div class="step fade-up stagger-1">
+          <div class="step-number">1</div>
+          <div class="step-content">
+            <h3>Request a line for your family</h3>
+            <p>Tell us about your family and how many lines you need. We'll set up your private phone network and assign dedicated numbers.</p>
+          </div>
+        </div>
+        <div class="step fade-up stagger-2">
+          <div class="step-number">2</div>
+          <div class="step-content">
+            <h3>We set up your phone and connect it</h3>
+            <p>Whether you choose a hardware phone or use the browser app, we configure everything and connect it to your family's network.</p>
+          </div>
+        </div>
+        <div class="step fade-up stagger-3">
+          <div class="step-number">3</div>
+          <div class="step-content">
+            <h3>Kids call approved friends & family safely</h3>
+            <p>Your child can now make and receive calls from the contacts you've approved. You stay in control, they stay connected.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CTA Banner -->
+  <section class="cta-section">
+    <div class="container">
+      <div class="cta-banner fade-up">
+        <h2>Ready to give your family a private phone line?</h2>
+        <p>Join other families who trust CurlyLine to keep their kids connected and safe.</p>
+        <a href="/request" class="btn-primary">Request a Line &rarr;</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer>
+    <div class="container">
+      <p class="footer-heart">Built with ❤️ for families</p>
+      <p class="footer-copy">&copy; 2026 Curly Line</p>
+    </div>
+  </footer>
+
+  <!-- Minimal JS: scroll animations + nav shadow -->
+  <script>
+    (function() {
+      // Intersection Observer for fade-up animations
+      const observer = new IntersectionObserver(function(entries) {
+        entries.forEach(function(entry) {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('visible');
+            observer.unobserve(entry.target);
+          }
+        });
+      }, {
+        threshold: 0.1,
+        rootMargin: '0px 0px -40px 0px'
+      });
+
+      document.querySelectorAll('.fade-up').forEach(function(el) {
+        observer.observe(el);
+      });
+
+      // Nav scroll shadow
+      var nav = document.getElementById('nav');
+      var lastScroll = 0;
+      window.addEventListener('scroll', function() {
+        var scrollY = window.scrollY || window.pageYOffset;
+        if (scrollY > 20) {
+          nav.classList.add('scrolled');
+        } else {
+          nav.classList.remove('scrolled');
+        }
+        lastScroll = scrollY;
+      }, { passive: true });
+    })();
+  </script>
+
+</body>
+</html>

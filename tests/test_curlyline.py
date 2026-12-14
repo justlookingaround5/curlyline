@@ -1,0 +1,449 @@
+"""CurlyLine generator + core tests.
+
+Run on the droplet (deps installed there):
+    cd /opt/curlyline && python3 -m unittest discover -s tests -v
+Refresh the golden files after an INTENDED generator change:
+    cd /opt/curlyline && UPDATE_GOLDEN=1 python3 -m unittest discover -s tests
+
+Everything runs against a throwaway SQLite fixture in a temp dir; CURLYLINE_* env vars point
+every path there, so the live database and /etc/asterisk are never touched.
+"""
+import os
+import sys
+import shutil
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+APP = HERE.parent
+TMP = Path(tempfile.mkdtemp(prefix="curlyline-test-"))
+(TMP / "data").mkdir()
+(TMP / "asterisk").mkdir()
+os.environ["CURLYLINE_DATA_DIR"] = str(TMP / "data")
+os.environ["CURLYLINE_ASTERISK_DIR"] = str(TMP / "asterisk")
+os.environ["CURLYLINE_CDR_FILE"] = str(TMP / "Master.csv")
+sys.path.insert(0, str(APP))
+
+FAR = 4102444800  # 2100-01-01: "snoozed forever"
+
+
+def build_fixture_db(path):
+    db = sqlite3.connect(str(path))
+    db.executescript((HERE.parent / "schema.sql").read_text())
+    db.executescript(f"""
+    INSERT INTO families (id, name, created_at, invite_code, timezone) VALUES
+      ('smith', 'The Smith Family', 1, 'SMIT22', 'America/New_York'),
+      ('jones', 'The Jones Family', 1, 'JONE22', 'America/Chicago'),
+      ('grandparents', 'Grandparents', 1, NULL, 'America/New_York');
+    INSERT INTO phones (id, name, sip_password, mac, webrtc, family_id, type, admin_pw, sip_transport, pstn_dialout, dialout_ignore_qh) VALUES
+      ('111', 'E & H', 'pw111', '000b82aaaa01', 0, 'smith', 'child', 'adm111', 'udp', 0, 0),
+      ('112', 'Dad Cell', 'pw112', '', 0, 'smith', 'parent', '', 'udp', 0, 0),
+      ('777', 'Jones Kids', 'pw777', '000b82aaaa02', 0, 'jones', 'child', 'adm777', 'udpalt', 1, 0),
+      ('778', 'Mom Cell', 'pw778', '', 0, 'jones', 'parent', '', 'udp', 0, 0),
+      ('444', 'Grandma & Papa', 'pw444', '', 0, 'grandparents', 'grandparent', '', 'udp', 1, 1),
+      ('100', 'Admin', 'pw100', '', 1, '', 'parent', '', 'udp', 0, 0);
+    INSERT INTO pstn_forward (ext, cell, label) VALUES ('112', '+15555550112', 'Dad Cell'), ('778', '+15555550778', 'Mom Cell');
+    INSERT INTO connections (phone_a, phone_b, status, requested_by, type) VALUES
+      ('111', '777', 'active', 'admin', 'guest'),
+      ('111', '112', 'active', 'system', 'family'),
+      ('777', '778', 'active', 'system', 'family'),
+      ('111', '444', 'pending', '444', 'guest'),
+      ('444', '777', 'revoked', 'admin', 'guest');
+    INSERT INTO quiet_hours (phone_id, enabled, start, end) VALUES ('111', 1, '20:00', '07:00'), ('777', 0, '20:00', '07:00'), ('444', 0, '20:00', '07:00');
+    INSERT INTO snooze (phone_id, expires, label) VALUES ('112', {FAR}, 'Paused');
+    INSERT INTO speed_dials (digit, target, label) VALUES ('1', '111', 'Sam');
+    INSERT INTO pstn_config (id, enabled, did, sip_user, sip_password, sip_domain, outbound_enabled, inbound_enabled, default_ext)
+      VALUES (1, 1, '+15555550100', 'user', 'secret', 'sip.telnyx.com', 1, 1, '');
+    INSERT INTO pstn_whitelist (cell, name, family_id, allowed_exts) VALUES
+      ('+15555550778', 'Mom', 'jones', '777'),
+      ('+15555550000', 'Grandma', 'grandparents', '111,777'),
+      ('+15555559999', 'Nobody', 'smith', '999');
+    INSERT INTO users (username, password_hash, role, name, admin, family_id) VALUES
+      ('admin', 'x', 'admin', 'Admin', 1, 'smith'), ('pat', 'x', 'parent', 'Pat', 0, 'jones');
+    INSERT INTO user_phones (username, phone_id) VALUES ('pat', '777');
+    """)
+    db.commit()
+    db.close()
+
+
+build_fixture_db(TMP / "data" / "curlyline.db")
+
+import clcore        # noqa: E402  (must come after the env + fixture setup)
+import cldialplan    # noqa: E402
+import clprovision   # noqa: E402
+import clpstn        # noqa: E402
+
+GOLDEN = HERE / "golden"
+
+
+def check_golden(test, name, content):
+    GOLDEN.mkdir(exist_ok=True)
+    path = GOLDEN / name
+    if os.environ.get("UPDATE_GOLDEN") or not path.exists():
+        # Write and keep going (no skipTest): a test that checks several goldens must refresh
+        # all of them in one UPDATE_GOLDEN run, not stop at the first.
+        path.write_text(content)
+        print(f"[golden written: {name}]", end=" ")
+        return
+    expected = path.read_text()
+    if content != expected:
+        import difflib
+        diff = "\n".join(difflib.unified_diff(expected.splitlines(), content.splitlines(), "golden", "generated", lineterm="", n=2))
+        test.fail(f"{name} differs from golden:\n{diff}\n(UPDATE_GOLDEN=1 to accept an intended change)")
+
+
+class GeneratorSnapshots(unittest.TestCase):
+    def setUp(self):
+        self.db = clcore.get_db()
+
+    def tearDown(self):
+        self.db.close()
+
+    def test_extensions_snapshot(self):
+        check_golden(self, "extensions.conf", cldialplan.gen_extensions(self.db))
+
+    def test_pjsip_snapshot(self):
+        check_golden(self, "pjsip.conf", cldialplan.gen_pjsip(self.db))
+
+    def test_provision_xml_snapshots(self):
+        cfg = dict(clcore.PROVISION_DEFAULTS, provision_token="TESTTOKEN", v2_macs=["000b82aaaa02"])
+        for pid in ("111", "777"):
+            p = self.db.execute("SELECT * FROM phones WHERE id=?", (pid,)).fetchone()
+            check_golden(self, f"provision-{pid}.xml", clprovision.build_provision_xml(p, cfg, "https://provision.example.com/provision/TESTTOKEN"))
+
+
+class GeneratorBehaviour(unittest.TestCase):
+    def setUp(self):
+        self.db = clcore.get_db()
+        self.ext = cldialplan.gen_extensions(self.db)
+        self.pjsip = cldialplan.gen_pjsip(self.db)
+
+    def tearDown(self):
+        self.db.close()
+
+    def test_emergency_honesty_present(self):
+        for n in ("911", "999", "933", "9911"):
+            self.assertIn(f"exten => {n},1,Answer()", self.ext)
+
+    def test_connection_gate(self):
+        # 777 may ring 111 (active guest), 444 may not (pending), and both orders of a pair work.
+        self.assertIn('exten => 111,2,GotoIf($["${CHANNEL(endpoint)}" = "777"]?curlyline-gated,111-ok,1)', self.ext)   # callers in phone order: 112 then 777
+        self.assertNotIn('"${CHANNEL(endpoint)}" = "444"]?curlyline-gated,111-ok', self.ext)
+        self.assertIn('"${CHANNEL(endpoint)}" = "111"]?curlyline-gated,777-ok,1)', self.ext)
+
+    def test_entry_points_are_not_dialable_by_endpoints(self):
+        # Everything a box can dial is in [curlyline]; no -ok / -ring exten may be defined there.
+        head, _, rest = self.ext.partition("[curlyline-gated]")
+        self.assertTrue(rest, "gated context missing")
+        self.assertNotRegex(head, r"(?m)^exten => \d+-(ok|ring),")
+        gated = rest.split("\n[", 1)[0]
+        self.assertRegex(gated, r"(?m)^exten => 111-ok,1,")
+        self.assertRegex(gated, r"(?m)^exten => 111-ring,1,")
+        # ...and no endpoint is ever given the gated context.
+        self.assertNotIn("context=curlyline-gated", self.pjsip)
+        # PSTN inbound still reaches the entry point, by name.
+        self.assertIn("?curlyline-gated,777-ok,1)", self.ext)
+
+    def test_quiet_hours_use_family_timezone(self):
+        self.assertIn("exten => 111-ok,1,GotoIfTime(07:00-20:00,*,*,*,America/New_York?111-ring,1)", self.ext)
+        self.assertIn("exten => 777-ok,1,Noop(No quiet hours)", self.ext)
+
+    def test_paused_contact_dead_ends(self):
+        self.assertIn("exten => 112,1,Playback(silence/1)", self.ext)   # snoozed forever
+        self.assertIn("exten => 778-ok,2,Set(CALLERID(num)=15555550100)", self.ext)  # live forward
+
+    def test_dialout_only_for_flagged_boxes(self):
+        self.assertIn('GotoIf($["${CHANNEL(endpoint)}" = "777"]?do_777)', self.ext)
+        self.assertIn('GotoIf($["${CHANNEL(endpoint)}" = "444"]?do_444)', self.ext)
+        self.assertNotIn("do_111", self.ext)
+        self.assertIn("premium", self.ext)
+
+    def test_inbound_whitelist(self):
+        self.assertIn('"${CALLERID(num):-10}" = "5555550778"]?wl5555550778,1', self.ext)
+        self.assertIn('"${CALLERID(num):-10}" = "5555550000"]?wl5555550000,1', self.ext)
+        self.assertNotIn("5555559999", self.ext)      # grants nothing routable -> not a caller
+        self.assertIn("exten => wl5555550778,n,Read(CLEXT,silence/1,3,,1,3)", self.ext)  # solo fast path
+
+    def test_pjsip_endpoints_and_trunk(self):
+        self.assertIn("[777]\ntype=endpoint", self.pjsip)
+        self.assertIn("transport=transport-udp-alt", self.pjsip)
+        self.assertNotIn("[112]\ntype=endpoint", self.pjsip)   # virtual: never a SIP account
+        self.assertIn("auth_rejection_permanent=no", self.pjsip)
+        self.assertIn("fatal_retry_interval=30", self.pjsip)
+        self.assertIn("password=pw777", self.pjsip)
+
+    def test_provision_777_is_lean(self):
+        cfg = dict(clcore.PROVISION_DEFAULTS, provision_token="T", v2_macs=["000b82aaaa02"])
+        p = self.db.execute("SELECT * FROM phones WHERE id='777'").fetchone()
+        xml = clprovision.build_provision_xml(p, cfg, "https://x/provision/T")
+        self.assertIn("<P40>35777</P40>", xml)          # udpalt local port
+        self.assertIn("<P46>8</P46>", xml)              # opus slot filled with PCMA
+        self.assertIn("<P21929>1</P21929>", xml)        # V2 nightly reboot
+        self.assertIn("<P2338>1</P2338>", xml)          # header trim
+        self.assertIn("<mac>000b82aaaa02</mac>", xml)
+
+
+class ApplyConfigRollback(unittest.TestCase):
+    """1.3: a reload that halves the live plan restores the previous file and alerts."""
+
+    def setUp(self):
+        self.db = clcore.get_db()
+        self.calls = []
+        self.alerts = []
+        self.counts = {"dialplan": [52, 52], "pjsip": [8, 8]}
+        self._acmd, self._notify = cldialplan.acmd, cldialplan.notify_admin_async
+        cldialplan.acmd = self.fake_acmd
+        cldialplan.notify_admin_async = lambda s, b: self.alerts.append(s)
+        for f in (clcore.PJSIP_CONF, clcore.EXTENSIONS_CONF, clcore.LAST_GOOD_EXT, clcore.LAST_GOOD_PJSIP):
+            if f.exists():
+                f.unlink()
+        cldialplan._reload_pending["ext"] = cldialplan._reload_pending["pjsip"] = False
+
+    def tearDown(self):
+        cldialplan.acmd, cldialplan.notify_admin_async = self._acmd, self._notify
+        self.db.close()
+
+    def fake_acmd(self, cmd):
+        self.calls.append(cmd)
+        if cmd == "dialplan show curlyline-gated":
+            # The size check sums both family contexts; the scripted counts are the total, so
+            # report the second context as absent (counts as 0).
+            return "There is no existence of 'curlyline-gated' context\n"
+        if cmd.startswith("dialplan show"):
+            n = self.counts["dialplan"].pop(0) if self.counts["dialplan"] else 52
+            return f"-= {n} extensions ({n*5} priorities) in 1 context. =-\n"
+        if cmd == "pjsip show endpoints":
+            n = self.counts["pjsip"].pop(0) if self.counts["pjsip"] else 8
+            return "".join(f" Endpoint:  {i}  Not in use\n" for i in range(n))
+        return ""
+
+    def test_first_apply_writes_both_files(self):
+        cldialplan.apply_config(self.db)
+        self.assertTrue(clcore.EXTENSIONS_CONF.exists() and clcore.PJSIP_CONF.exists())
+        self.assertIn("dialplan reload", self.calls)
+        self.assertIn("pjsip reload", self.calls)
+        self.assertEqual(self.alerts, [])
+
+    def test_unchanged_config_does_not_reload(self):
+        cldialplan.apply_config(self.db)
+        self.calls.clear()
+        cldialplan.apply_config(self.db)
+        self.assertNotIn("dialplan reload", self.calls)
+        self.assertNotIn("pjsip reload", self.calls)
+
+    def test_shrunken_dialplan_is_rolled_back(self):
+        cldialplan.apply_config(self.db)
+        good = clcore.EXTENSIONS_CONF.read_text()
+        # Simulate a generator regression: the next regen is tiny, and Asterisk reports 3 extens.
+        real_gen = cldialplan.gen_extensions
+        cldialplan.gen_extensions = lambda db: "[curlyline]\nexten => 911,1,Hangup()\n"
+        self.counts["dialplan"] = [52, 3]
+        try:
+            cldialplan.apply_config(self.db)
+        finally:
+            cldialplan.gen_extensions = real_gen
+        self.assertEqual(clcore.EXTENSIONS_CONF.read_text(), good, "previous dialplan must be restored")
+        self.assertEqual(self.calls.count("dialplan reload"), 3)   # first apply, bad apply, rollback
+        self.assertEqual(len(self.alerts), 1)
+        self.assertIn("ROLLED BACK", self.alerts[0])
+
+    def test_cli_timeout_leaves_reload_pending_without_rollback(self):
+        cldialplan.apply_config(self.db)
+        cldialplan.acmd = lambda cmd: "Error: timeout" if "reload" in cmd else self.fake_acmd(cmd)
+        real_gen = cldialplan.gen_extensions
+        cldialplan.gen_extensions = lambda db: real_gen(db) + "; touched\n"
+        try:
+            cldialplan.apply_config(self.db)
+        finally:
+            cldialplan.gen_extensions = real_gen
+        self.assertTrue(cldialplan._reload_pending["ext"])
+        self.assertEqual(self.alerts, [])
+
+    def test_size_check_sums_both_contexts(self):
+        # Moving extens from [curlyline] into the gated context must not look like a shrink.
+        cldialplan.acmd = lambda cmd: {
+            "dialplan show curlyline": "-= 20 extensions (99 priorities) in 1 context. =-\n",
+            "dialplan show curlyline-gated": "-= 32 extensions (99 priorities) in 1 context. =-\n",
+        }.get(cmd, "")
+        self.assertEqual(cldialplan._exten_count(), 52)
+        cldialplan.acmd = lambda cmd: "Error: timeout"
+        self.assertIsNone(cldialplan._exten_count())
+
+
+class CoreHelpers(unittest.TestCase):
+    def setUp(self):
+        self.db = clcore.get_db()
+
+    def tearDown(self):
+        self.db.close()
+
+    def test_norm_transport(self):
+        self.assertEqual(clcore._norm_transport("TLS"), "tls")
+        self.assertEqual(clcore._norm_transport("udpalt"), "udpalt")
+        self.assertEqual(clcore._norm_transport(None), "udp")
+        from fastapi import HTTPException
+        with self.assertRaises(HTTPException):
+            clcore._norm_transport("bogus")
+
+    def test_normalize_cell_refuses_premium_and_emergency(self):
+        from fastapi import HTTPException
+        self.assertEqual(clpstn.normalize_cell("(555) 555-1234"), "+15555551234")
+        self.assertEqual(clpstn.normalize_cell("1 555 555 1234"), "+15555551234")
+        for bad in ("900 555 1234", "911 555 1234", "616 976 1234", "555-1234"):
+            with self.assertRaises(HTTPException):
+                clpstn.normalize_cell(bad)
+
+    def test_conn_pair_and_normalization_migration(self):
+        self.assertEqual(clcore.conn_pair("777", "111"), ("111", "777"))
+        self.db.execute("INSERT INTO connections VALUES ('999','111','pending','111','guest')")
+        self.db.execute("INSERT INTO connections VALUES ('998','111','active','admin','guest')")
+        self.db.execute("INSERT INTO connections VALUES ('111','998','revoked','admin','guest')")
+        self.db.commit()
+        clcore._ensure_connections_normalized()
+        rows = {(r[0], r[1]): r[2] for r in self.db.execute("SELECT phone_a, phone_b, status FROM connections")}
+        self.assertEqual(rows[("111", "999")], "pending")
+        self.assertEqual(rows[("111", "998")], "active")      # stronger status wins the merge
+        self.assertNotIn(("998", "111"), rows)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM connections WHERE phone_a > phone_b").fetchone()[0], 0)
+
+    def test_sessions_hashed_with_legacy_upgrade(self):
+        tok = clcore.new_session(self.db, "pat")
+        stored = self.db.execute("SELECT token FROM sessions WHERE username='pat'").fetchone()[0]
+        self.assertNotEqual(stored, tok)
+        self.assertEqual(stored, clcore.token_hash(tok))
+        self.assertEqual(clcore.find_session(self.db, tok)["username"], "pat")
+        self.assertIsNone(clcore.find_session(self.db, "nope"))
+        # a pre-hashing plaintext row keeps working and is re-keyed on first use
+        self.db.execute("INSERT INTO sessions (token, username, created, last_used) VALUES ('legacyRAW','admin',1,1)")
+        self.db.commit()
+        self.assertEqual(clcore.find_session(self.db, "legacyRAW")["username"], "admin")
+        self.assertIsNone(self.db.execute("SELECT 1 FROM sessions WHERE token='legacyRAW'").fetchone())
+        self.assertEqual(clcore.find_session(self.db, "legacyRAW")["username"], "admin")
+        clcore.delete_session(self.db, tok)
+        self.db.commit()
+        self.assertIsNone(clcore.find_session(self.db, tok))
+
+    def test_contact_ext_assignment_respects_blocks(self):
+        # jones owns 77x: next free is 770 (777/778 taken)
+        self.assertEqual(clpstn.next_contact_ext(self.db, "jones"), "770")
+        self.assertEqual(clpstn.next_contact_ext(self.db, "smith"), "110")
+
+    def test_call_history_is_bounded_and_parses(self):
+        row = '"","111","777-ok","curlyline","","PJSIP/111-0000","PJSIP/777-0001","Dial","x","2026-09-01 10:00:00","2026-09-01 10:00:05","2026-09-01 10:01:05",65,60,"ANSWERED",3,"id",""\n'
+        Path(os.environ["CURLYLINE_CDR_FILE"]).write_text(row * 7000)
+        calls = clcore.get_call_history(limit=10)
+        self.assertEqual(len(calls), 10)
+        self.assertEqual(calls[0]["from_ext"], "111")
+        self.assertEqual(calls[0]["to_ext"], "777")
+        self.assertEqual(calls[0]["disposition"], "ANSWERED")
+        # Rows written after the 2026-12-08 context split end in the gated context.
+        Path(os.environ["CURLYLINE_CDR_FILE"]).write_text(row.replace('"curlyline"', '"curlyline-gated"') * 3)
+        calls = clcore.get_call_history(limit=10)
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(calls[0]["to_ext"], "777")
+
+
+class _Req:
+    """Just enough of a Starlette Request for the route functions called directly below."""
+    class _Headers(dict):
+        def get(self, key, default=None):      # header names are case-insensitive
+            return dict.get(self, key.lower(), default)
+
+    def __init__(self, headers=None):
+        self.headers = self._Headers({k.lower(): v for k, v in (headers or {}).items()})
+        self.client = None
+
+
+class RouteGuards(unittest.TestCase):
+    """2026-12-08 review fixes. Calls the route functions directly (no HTTP server). Every row
+    this class adds is removed again so the golden snapshots never see it."""
+
+    @classmethod
+    def setUpClass(cls):
+        import server
+        cls.server = server
+
+    def setUp(self):
+        self.db = clcore.get_db()
+        self.db.execute("INSERT INTO families (id, name, created_at, invite_code, timezone) VALUES ('stranger','Strangers',1,NULL,'America/New_York')")
+        self.db.execute("INSERT INTO phones (id, name, sip_password, mac, webrtc, family_id, type, admin_pw, sip_transport, pstn_dialout, dialout_ignore_qh) "
+                        "VALUES ('330','Secret Kid','pw330','',0,'stranger','child','','udp',0,0)")
+        self.db.execute("INSERT INTO users (username, password_hash, role, name, admin, family_id) VALUES ('pwtest',?,'parent','PW',0,'stranger')",
+                        (clcore.hp("old-password-1"),))
+        self.db.commit()
+        self.pat = {"username": "pat", "role": "parent", "family_id": "jones", "phones": ["777"]}
+
+    def tearDown(self):
+        self.db.execute("DELETE FROM connections WHERE phone_a='330' OR phone_b='330'")
+        self.db.execute("UPDATE connections SET status='revoked', requested_by='admin' WHERE phone_a='444' AND phone_b='777'")
+        self.db.execute("DELETE FROM phones WHERE id='330'")
+        self.db.execute("DELETE FROM families WHERE id='stranger'")
+        self.db.execute("DELETE FROM sessions WHERE username='pwtest'")
+        self.db.execute("DELETE FROM users WHERE username='pwtest'")
+        self.db.commit()
+        self.db.close()
+
+    def _request(self, a, b):
+        return self.server.request_connection(self.server.ConnectionReq(phone_a=a, phone_b=b), self.pat)
+
+    def test_parent_cannot_request_an_unpaired_family(self):
+        from fastapi import HTTPException
+        for a, b in (("777", "330"), ("330", "777")):
+            with self.assertRaises(HTTPException) as cm:
+                self._request(a, b)
+            self.assertEqual(cm.exception.status_code, 403)
+        self.assertIsNone(clcore.get_connection(self.db, "777", "330"))
+
+    def test_unknown_extension_looks_the_same_as_unpaired(self):
+        from fastapi import HTTPException
+        with self.assertRaises(HTTPException) as cm:
+            self._request("777", "999")
+        self.assertEqual(cm.exception.status_code, 403)
+
+    def test_parent_can_rerequest_inside_a_paired_family(self):
+        # 444<->777 is a revoked row in the fixture: the families already know each other.
+        self.assertEqual(self._request("777", "444"), {"ok": True})
+        self.assertEqual(clcore.get_connection(self.db, "777", "444")["status"], "pending")
+
+    def test_admin_can_still_request_anything(self):
+        admin = {"username": "admin", "role": "admin", "family_id": "smith", "phones": []}
+        self.assertEqual(self.server.request_connection(
+            self.server.ConnectionReq(phone_a="111", phone_b="330"), admin), {"ok": True})
+
+    def test_rate_limit_key_ignores_client_supplied_forwarded_for(self):
+        ip = self.server._client_ip(_Req({"X-Forwarded-For": "6.6.6.6, 9.9.9.9", "X-Real-IP": "9.9.9.9"}))
+        self.assertEqual(ip, "9.9.9.9")
+        self.assertEqual(self.server._client_ip(_Req({"X-Forwarded-For": "6.6.6.6"})), "?")
+
+    def test_password_change_floor_and_other_sessions_signed_out(self):
+        from fastapi import HTTPException
+        here = clcore.new_session(self.db, "pwtest")
+        elsewhere = clcore.new_session(self.db, "pwtest")
+        user = dict(self.db.execute("SELECT * FROM users WHERE username='pwtest'").fetchone())
+        req = _Req({"Authorization": "Bearer " + here})
+        PR = self.server.PasswordReq
+        for bad in ("short", "x" * 73):
+            with self.assertRaises(HTTPException) as cm:
+                self.server.change_password(PR(current_password="old-password-1", new_password=bad), req, user)
+            self.assertEqual(cm.exception.status_code, 400)
+        with self.assertRaises(HTTPException):
+            self.server.change_password(PR(current_password="wrong", new_password="new-password-2"), req, user)
+        self.assertEqual(self.server.change_password(
+            PR(current_password="old-password-1", new_password="new-password-2"), req, user), {"ok": True})
+        self.assertIsNotNone(clcore.find_session(self.db, here))
+        self.assertIsNone(clcore.find_session(self.db, elsewhere))
+        row = self.db.execute("SELECT password_hash FROM users WHERE username='pwtest'").fetchone()
+        self.assertTrue(clcore.verify_pw("new-password-2", row["password_hash"]))
+
+
+def load_tests(loader, tests, pattern):
+    return tests
+
+
+if __name__ == "__main__":
+    try:
+        unittest.main()
+    finally:
+        shutil.rmtree(TMP, ignore_errors=True)

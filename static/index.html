@@ -1,0 +1,1277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#1a1510">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<title>Curly Line</title>
+<!-- SIP.js (WebRTC browser calling) fully retired 2026-07-20 — no account uses it, and
+     initSIP() guards on !window.SIP so its absence is a safe no-op. Removing this ~200KB
+     render-blocking download speeds cold load for families on slow/rural connections. -->
+<style>
+:root {
+  --bg: #1a1510; --card: #241f18; --card2: #2e2720;
+  --warm: #d4a853; --warm2: #b8923a; --warmDim: #8a7e6a;
+  --green: #5cb85c; --red: #d9534f; --blue: #5bc0de; --orange: #f0ad4e;
+  --text: #e8dcc8; --textDim: #aaa193; --border: #3a3328;
+  --radius: 12px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;min-height:100dvh;-webkit-font-smoothing:antialiased}
+.app{max-width:480px;margin:0 auto;padding-bottom:72px}
+.header{display:flex;align-items:center;justify-content:space-between;padding:16px 16px 8px;padding-top:calc(16px + env(safe-area-inset-top));position:sticky;top:0;z-index:50;background:var(--bg)}
+.header h1{font-size:20px;color:var(--warm);font-weight:700}
+.header-user{font-size:12px;color:var(--textDim);background:var(--card);padding:4px 10px;border-radius:16px}
+.tab-bar{position:fixed;bottom:0;left:0;right:0;z-index:100;background:var(--card);border-top:1px solid var(--border);display:flex;justify-content:center;padding:6px 0 env(safe-area-inset-bottom,6px)}
+.tab-btn{flex:1;max-width:90px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 4px;background:none;border:none;color:var(--textDim);font-size:13px;cursor:pointer;transition:color .2s;position:relative}
+.tab-btn.active{color:var(--warm)}
+.tab-btn svg{width:22px;height:22px}
+.tab-badge{position:absolute;top:0;right:50%;transform:translateX(15px);background:var(--orange);color:var(--bg);font-size:10px;font-weight:700;width:16px;height:16px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+.page{padding:8px 16px}
+.card{background:var(--card);border-radius:var(--radius);padding:16px;margin-bottom:12px;border:1px solid var(--border)}
+.card-title{font-size:15px;font-weight:600;color:var(--warm);margin-bottom:12px;display:flex;justify-content:space-between;align-items:center}
+.phone-item{display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border)}
+.phone-item:last-child{border-bottom:none}
+.phone-left{display:flex;align-items:center;gap:12px}
+.phone-avatar{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:var(--bg);background:var(--warmDim)}
+.phone-avatar.online{background:var(--green)}
+.phone-avatar.snoozed{background:var(--orange)}
+.phone-name{font-size:16px;font-weight:500}
+.phone-ext{font-size:13px;color:var(--textDim)}
+.phone-lastseen{font-size:12px;color:var(--textDim);font-style:italic}
+.status-badge{font-size:13px;padding:3px 10px;border-radius:12px;font-weight:500}
+.status-badge.online{background:rgba(92,184,92,.15);color:var(--green)}
+.status-badge.offline{background:rgba(158,148,134,.15);color:var(--textDim)}
+.status-badge.snoozed{background:rgba(240,173,78,.15);color:var(--orange)}
+/* Snooze controls */
+.snooze-row{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.snooze-btn{padding:9px 12px;min-height:36px;border-radius:8px;border:1px solid var(--border);background:var(--card2);color:var(--textDim);font-size:12px;cursor:pointer;transition:all .2s}
+.snooze-btn:hover{border-color:var(--warm);color:var(--warm)}
+.snooze-btn.active{background:var(--orange);color:var(--bg);border-color:var(--orange);font-weight:600}
+.snooze-btn.sel{background:var(--warm);color:var(--bg);border-color:var(--warm);font-weight:600}
+/* Connections */
+.conn-item{display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--border)}
+.conn-item:last-child{border-bottom:none}
+.conn-info{flex:1}
+.conn-names{font-size:16px;font-weight:500}
+.conn-status{font-size:11px;padding:3px 10px;border-radius:12px;font-weight:500;display:inline-block;margin-top:4px}
+.conn-status.active{background:rgba(92,184,92,.15);color:var(--green)}
+.conn-status.pending{background:rgba(240,173,78,.15);color:var(--orange)}
+.conn-status.none,.conn-status.revoked{background:rgba(158,148,134,.1);color:var(--textDim)}
+.conn-actions{display:flex;gap:6px;flex-shrink:0;margin-left:12px}
+/* Banner */
+.banner{background:rgba(240,173,78,.12);border:1px solid rgba(240,173,78,.3);border-radius:var(--radius);padding:12px 16px;margin-bottom:12px;display:flex;align-items:center;gap:10px;font-size:13px;color:var(--orange)}
+.banner-icon{font-size:18px;flex-shrink:0}
+/* Call history */
+.call-item{display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border)}
+.call-item:last-child{border-bottom:none}
+.call-icon{width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0}
+.call-icon.answered{background:rgba(92,184,92,.15);color:var(--green)}
+.call-icon.missed{background:rgba(217,83,79,.15);color:var(--red)}
+.call-left{display:flex;align-items:center;gap:10px}
+.call-name{font-size:15px;font-weight:500}
+.call-time{font-size:13px;color:var(--textDim)}
+.call-dur{font-size:13px;color:var(--textDim);text-align:right}
+.call-day{font-size:11px;font-weight:600;color:var(--warmDim);text-transform:uppercase;letter-spacing:.05em;padding:12px 0 4px;border-bottom:1px solid var(--border)}
+/* Quiet hours */
+.qh-item{padding:12px 0;border-bottom:1px solid var(--border)}
+.qh-item:last-child{border-bottom:none}
+.qh-top{display:flex;align-items:center;justify-content:space-between}
+.qh-label{font-size:16px;font-weight:500}
+.qh-sub{font-size:13px;color:var(--textDim)}
+.qh-times{display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap}
+.qh-times span{font-size:12px;color:var(--textDim)}
+.qh-times input[type=time]{background:var(--card2);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:6px 8px;font-size:13px}
+.toggle{width:44px;height:24px;border-radius:12px;border:none;background:var(--border);position:relative;cursor:pointer;transition:background .3s}
+.toggle::after{content:'';position:absolute;width:18px;height:18px;border-radius:50%;background:var(--textDim);top:3px;left:3px;transition:all .3s}
+.toggle.on{background:var(--green)}
+.toggle.on::after{left:23px;background:#fff}
+.btn{border:none;border-radius:8px;padding:8px 16px;font-size:13px;font-weight:500;cursor:pointer;transition:all .2s}
+.btn-primary{background:var(--warm);color:var(--bg)}
+.btn-primary:hover{background:var(--warm2)}
+.btn-sm{padding:8px 14px;font-size:12px;min-height:34px}
+.btn-danger{background:var(--red);color:#fff}
+.btn-ghost{background:none;border:1px solid var(--border);color:var(--textDim)}
+.btn-ghost:hover{border-color:var(--warm);color:var(--warm)}
+.btn-green{background:var(--green);color:#fff}
+.user-item{display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border)}
+.user-item:last-child{border-bottom:none}
+.user-role{font-size:10px;padding:2px 8px;border-radius:8px;text-transform:uppercase;font-weight:600}
+.user-role.admin{background:rgba(212,168,83,.15);color:var(--warm)}
+.user-role.parent{background:rgba(91,192,222,.15);color:var(--blue)}
+.login-wrap{display:flex;align-items:center;justify-content:center;min-height:100vh;min-height:100dvh;padding:20px}
+.login-card{background:var(--card);border-radius:16px;padding:32px 24px;width:100%;max-width:360px;border:1px solid var(--border);text-align:center}
+.login-card h1{color:var(--warm);font-size:24px;margin-bottom:4px}
+.login-card p{color:var(--textDim);font-size:13px;margin-bottom:24px}
+.input{width:100%;background:var(--card2);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:10px 14px;font-size:16px;margin-bottom:12px;outline:none}
+.toast{position:fixed;left:50%;bottom:88px;transform:translate(-50%,16px);background:#b23b3b;color:#fff;padding:12px 18px;border-radius:10px;font-size:14px;max-width:88%;text-align:center;box-shadow:0 6px 24px rgba(0,0,0,.4);opacity:0;transition:opacity .25s,transform .25s;z-index:400;pointer-events:none}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast-ok{background:#3f7d4d}
+.toast-info{background:var(--card2);color:var(--text);border:1px solid var(--border)}
+.input:focus{border-color:var(--warm)}
+.login-btn{width:100%;padding:12px;border-radius:8px;border:none;background:var(--warm);color:var(--bg);font-size:15px;font-weight:600;cursor:pointer;margin-top:4px}
+.login-error{color:var(--red);font-size:13px;margin-top:8px}
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:flex-end;justify-content:center;z-index:200}
+.modal{background:var(--card);border-radius:16px 16px 0 0;padding:24px;width:100%;max-width:480px;max-height:80vh;overflow-y:auto}
+.modal h2{font-size:18px;color:var(--warm);margin-bottom:16px}
+.modal label{display:block;font-size:12px;color:var(--textDim);margin-bottom:4px;margin-top:12px}
+.modal .input{margin-bottom:0}
+.modal-actions{display:flex;gap:8px;margin-top:20px;justify-content:flex-end}
+.info-row{display:flex;justify-content:space-between;padding:8px 0;font-size:13px;border-bottom:1px solid var(--border)}
+.info-row:last-child{border-bottom:none}
+.info-label{color:var(--textDim)}
+.info-val{color:var(--text);font-weight:500}
+.empty{text-align:center;padding:24px;color:var(--textDim);font-size:15px}
+.loading-wrap{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:70vh;gap:16px}
+.loading-text{color:var(--textDim);font-size:14px}
+.spinner{width:36px;height:36px;border:3px solid var(--border);border-top-color:var(--warm);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spinner{animation-duration:2s}}
+.sd-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.sd-item{background:var(--card2);border-radius:10px;padding:12px 8px;text-align:center;border:1px solid var(--border)}
+.sd-digit{font-size:22px;font-weight:700;color:var(--warm)}
+.sd-label{font-size:11px;color:var(--textDim);margin-top:4px}
+@keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.fade-in{animation:fadeIn .3s ease-out}
+/* Call button styles */
+.call-btn{padding:6px 14px;border-radius:20px;border:none;font-size:12px;font-weight:600;cursor:pointer;transition:all .2s}
+.call-btn-dial{background:var(--green);color:#fff}
+.call-btn-dial:hover{background:#4a9e4a}
+.call-btn-hangup{background:var(--red);color:#fff}
+.call-btn-hangup:hover{background:#c0392b}
+.call-overlay{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.85);z-index:200;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px}
+.call-overlay .call-avatar{width:80px;height:80px;border-radius:50%;background:var(--card2);display:flex;align-items:center;justify-content:center;font-size:36px;border:3px solid var(--warm)}
+.call-overlay .call-name{font-size:22px;font-weight:600;color:#fff}
+.call-overlay .call-status{font-size:14px;color:var(--textDim)}
+.call-overlay .call-timer{font-size:16px;color:var(--warm);font-family:monospace}
+.call-overlay .call-actions{display:flex;gap:20px;margin-top:20px}
+.call-overlay .end-btn{width:64px;height:64px;border-radius:50%;background:var(--red);border:none;color:#fff;font-size:24px;cursor:pointer;transition:transform .2s}
+.call-overlay .end-btn:hover{transform:scale(1.1)}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
+.call-overlay .ringing{animation:pulse 1.5s infinite}
+.family-section{margin-bottom:16px}
+.family-header{font-size:13px;font-weight:600;color:var(--warm);padding:8px 0 4px;display:flex;align-items:center;gap:8px}
+.family-header-icon{font-size:15px}
+.guest-header{color:var(--textDim)}
+.search-input{width:100%;background:var(--card2);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:10px 14px;font-size:16px;margin-bottom:12px;outline:none}
+.search-input:focus{border-color:var(--warm)}
+.search-input::placeholder{color:var(--textDim)}
+.avail-family{margin-bottom:12px}
+.avail-family-name{font-size:13px;font-weight:600;color:var(--warm);margin-bottom:6px}
+.avail-phone{display:flex;align-items:center;gap:10px;padding:6px 0;font-size:14px}
+.avail-phone input[type=checkbox]{width:16px;height:16px;accent-color:var(--warm)}
+.avail-phone-ext{font-size:11px;color:var(--textDim)}
+@media print{
+  body{background:#fff!important;color:#000!important;margin:0;padding:0}
+  .header,.tab-bar,.page,.modal-backdrop{display:none!important}
+  #calling-card{display:flex!important;width:4in;height:2in;border:1px dashed #ccc;border-radius:8px;padding:12px 16px;box-sizing:border-box;flex-direction:column;justify-content:space-between;font-family:-apple-system,system-ui,sans-serif;color:#000;page-break-inside:avoid}
+  #calling-card .cc-header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #ddd;padding-bottom:6px;margin-bottom:4px}
+  #calling-card .cc-logo{font-size:11px;font-weight:700;letter-spacing:1px;color:#666}
+  #calling-card .cc-name{font-size:16px;font-weight:700}
+  #calling-card .cc-ext{font-size:11px;color:#888}
+  #calling-card .cc-contacts{flex:1;display:flex;flex-wrap:wrap;gap:2px 16px;align-content:start;padding-top:4px}
+  #calling-card .cc-contact{font-size:12px;line-height:1.6}
+  #calling-card .cc-contact-name{font-weight:600}
+  #calling-card .cc-contact-ext{color:#666;margin-left:4px}
+  #calling-card .cc-footer{font-size:8px;color:#aaa;text-align:right;border-top:1px solid #eee;padding-top:4px}
+}
+#calling-card{display:none}
+</style>
+</head>
+<body>
+<div id="app" class="app"></div>
+<script>
+const S={
+  token:localStorage.getItem('cl_token')||'',user:null,tab:'home',
+  phones:[],speedDials:[],quietHours:[],calls:[],users:[],
+  connections:[],lineRequests:[],serverInfo:null,families:[],availableFamilies:[],modal:null,loginError:'',
+  qhEdits:{},pwForm:{current:'',new_pw:'',confirm:''},pwMsg:'',loading:true,wlForm:{name:'',cell:''},wlErr:'',statusStale:false,
+};
+
+const API='/api';
+async function api(path,opts={}){
+  const headers={'Content-Type':'application/json'};
+  if(S.token)headers['Authorization']='Bearer '+S.token;
+  try{
+    const r=await fetch(API+path,{...opts,headers});
+    if(r.status===401){S.token='';S.user=null;localStorage.removeItem('cl_token');render();return null}
+    if(!r.ok){const e=await r.json().catch(()=>({}));throw new Error(e.detail||'Error')}
+    return await r.json();
+  }catch(e){
+    console.error(e);
+    // Give the user visible feedback when an ACTION fails (POST/PUT/DELETE). Reads (GET,
+    // e.g. the status poll) stay quiet — they retry on their own and a toast would be noise.
+    if(opts.method&&opts.method!=='GET')toast(e.message==='Failed to fetch'?'Can’t reach Curly Line — check your internet.':(e.message||'Something went wrong.'));
+    return null;
+  }
+}
+function toast(msg,kind){
+  const t=document.createElement('div');
+  t.className='toast'+(kind==='ok'?' toast-ok':kind==='info'?' toast-info':'');
+  t.setAttribute('role','status');t.textContent=msg;
+  document.body.appendChild(t);
+  requestAnimationFrame(()=>t.classList.add('show'));
+  setTimeout(()=>{t.classList.remove('show');setTimeout(()=>t.remove(),300)},3600);
+}
+
+// 2.1 (2026-09-06): ONE round trip on load/refresh. Falls back to the per-endpoint fan-out
+// if /api/bootstrap isn't there (older server) so an upgrade can never strand the app.
+async function loadAll(){
+  const b=await api('/bootstrap');
+  if(b){applyBootstrap(b);render();return}
+  await loadAllLegacy();
+}
+function applyBootstrap(b){
+  const st=b.status;
+  if(st){S.phones=st.phones;S.outbound=st.outbound;S.inbound=st.inbound;S.trunkOk=st.trunk_ok;S.trunk=st.trunk}
+  if(b.whitelist)S.pstnWL=b.whitelist;
+  if(b.contacts)S.contacts=b.contacts.contacts;
+  if(b.phones)mergePhones(b.phones.phones);
+  if(b.speed_dials)S.speedDials=b.speed_dials.speed_dials;
+  if(b.quiet_hours)S.quietHours=b.quiet_hours.quiet_hours;
+  if(b.calls)S.calls=b.calls.calls;
+  if(b.connections)S.connections=b.connections.connections;
+  if(b.families_available)S.availableFamilies=b.families_available.families;
+  if(b.my_code)S.myCode=b.my_code.code;
+  if(b.users)S.users=b.users.users;
+  if(b.server_info)S.serverInfo=b.server_info;
+  if(b.line_requests)S.lineRequests=b.line_requests.requests;
+  if(b.families)S.families=b.families.families;
+  if(b.forwards)S.fwds=b.forwards.forwards;
+}
+function mergePhones(list){
+  (list||[]).forEach(p=>{const ex=S.phones.find(x=>x.id===p.id);if(ex){if(p.sip_password)ex.sip_password=p.sip_password;ex.mac=p.mac;ex.webrtc=p.webrtc;ex.last_provisioned=p.last_provisioned;ex.provision_secure=p.provision_secure;ex.virtual=p.virtual;if(p.ip_acl!==undefined)ex.ip_acl=p.ip_acl;if(p.family_id!==undefined)ex.family_id=p.family_id;if(p.sip_transport!==undefined)ex.sip_transport=p.sip_transport}});
+}
+async function loadAllLegacy(){
+  const [st,ph,sd,qh,calls,conn,wl,ct]=await Promise.all([
+    api('/status'),api('/phones'),api('/speed-dials'),
+    api('/quiet-hours'),api('/calls'),api('/connections'),
+    api('/pstn/whitelist'),api('/pstn/contacts'),
+  ]);
+  if(st){S.phones=st.phones;S.outbound=st.outbound;S.inbound=st.inbound;S.trunkOk=st.trunk_ok;S.trunk=st.trunk}
+  if(wl)S.pstnWL=wl;
+  if(ct)S.contacts=ct.contacts;
+  if(ph)mergePhones(ph.phones);
+  if(sd)S.speedDials=sd.speed_dials;
+  if(qh)S.quietHours=qh.quiet_hours;
+  if(calls)S.calls=calls.calls;
+  if(conn)S.connections=conn.connections;
+  if(S.user?.role==='admin'||S.user?.role==='parent'){
+    const af=await api('/families/available');
+    if(af)S.availableFamilies=af.families;
+    const mc=await api('/families/my-code');
+    if(mc)S.myCode=mc.code;
+  }
+  if(S.user?.role==='admin'){
+    const [u,si,lr,fam,fw]=await Promise.all([api('/users'),api('/server-info'),api('/line-requests'),api('/families'),api('/pstn/forwards')]);
+    if(u)S.users=u.users;
+    if(si)S.serverInfo=si;
+    if(lr)S.lineRequests=lr.requests;
+    if(fam)S.families=fam.families;
+    if(fw)S.fwds=fw.forwards;
+  }
+  render();
+}
+
+// Actions
+async function doLogin(u,p){
+  S.loginError='';
+  if(!u||!p){S.loginError='Enter your username and password.';render();return}
+  // Direct fetch (not api()) so we can tell apart wrong-password, rate-limit, and outage.
+  try{
+    const r=await fetch(API+'/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:u,password:p})});
+    if(r.status===429){S.loginError='Too many tries — wait a minute, then try again.';render();return}
+    if(r.status===401){S.loginError='That username or password doesn’t match.';render();return}
+    if(!r.ok){S.loginError='Curly Line is having trouble — please try again shortly.';render();return}
+    const d=await r.json();
+    S.token=d.token;S.user=d.user;S.loginP='';S.showPw=false;
+    localStorage.setItem('cl_token',d.token);
+    if(d.user.role!=='admin'){location.href='/';return}
+    await loadAll();render();
+  }catch(e){S.loginError='Can’t reach Curly Line — check your internet and try again.';render()}
+}
+async function doLogout(){await api('/logout',{method:'POST'});S.token='';S.user=null;localStorage.removeItem('cl_token');render()}
+async function saveQH(pid){const edit=S.qhEdits[pid],orig=S.quietHours.find(q=>q.phone_id===pid);if(!edit||!orig)return;const timesChanged=(edit.start&&edit.start!==orig.start)||(edit.end&&edit.end!==orig.end);await api('/quiet-hours',{method:'PUT',body:JSON.stringify({phone_id:pid,enabled:edit.enabled!==undefined?edit.enabled:(timesChanged?true:orig.enabled),start:edit.start||orig.start,end:edit.end||orig.end})});delete S.qhEdits[pid];await loadAll();toast('Quiet hours saved','ok')}
+async function toggleQH(pid){const orig=S.quietHours.find(q=>q.phone_id===pid);if(!orig)return;await api('/quiet-hours',{method:'PUT',body:JSON.stringify({phone_id:pid,enabled:!orig.enabled,start:orig.start,end:orig.end})});await loadAll()}
+async function ringPhone(p){
+  const r=await api('/phones/'+p.id+'/ring',{method:'POST'});
+  if(r&&r.ok)toast('Ringing '+p.name+' for up to 30 seconds — pick it up to hear a test message.','ok');
+}
+async function setSnooze(pid,mode){await api('/snooze',{method:'POST',body:JSON.stringify({phone_id:pid,mode})});await loadAll();toast(mode==='off'?'Ringing turned on':(mode==='30min'?'Silenced for 30 minutes':'Silenced until morning'),'ok')}
+async function addPhone(id,name,pw){await api('/phones',{method:'POST',body:JSON.stringify({id,name,sip_password:pw})});S.modal=null;await loadAll()}
+function showCreds(title,rows){S.credsModal={title,rows};S.modal='creds';render()}
+// 4.1 (2026-09-06): one bottom-sheet form for every admin edit that used to be a prompt().
+// spec = {title, hint, fields:[{key,label,type:'text'|'textarea'|'select',value,placeholder,options:[[value,label]]}], submit, onSubmit(values)}
+function openForm(spec){S.form=spec;S.formVals={};(spec.fields||[]).forEach(f=>{S.formVals[f.key]=f.value===undefined||f.value===null?'':f.value});S.modal='form';render()}
+async function revealSecret(pid){const r=await api('/phones/'+pid+'/secret');if(!r){toast('Could not fetch the secret — try again.');return}showCreds('🔑 Ext '+pid+' — device secrets',[['SIP password',r.sip_password,true],['Device admin pw',r.admin_pw||'—',true]])}
+async function delPhone(pid){if(!confirm('Delete extension '+pid+'?'))return;await api('/phones/'+pid,{method:'DELETE'});await loadAll()}
+async function addSD(d,t,l){await api('/speed-dials',{method:'POST',body:JSON.stringify({digit:d,target:t,label:l})});S.modal=null;await loadAll()}
+async function submitWL(){
+  const cell=(S.wlForm.cell||'').replace(/\D/g,'');
+  const name=(S.wlForm.name||'').trim();
+  if(!name||cell.length<10){S.wlErr='Enter a name and a 10-digit cell number.';render();return}
+  const r=await api('/pstn/whitelist',{method:'POST',body:JSON.stringify({cell,name})});
+  if(r&&r.ok){S.modal=null;await loadAll();toast('Approved caller added','ok')}
+  else{S.wlErr="Check the number (10-digit US/Canada) and that it isn't already listed.";render()}
+}
+
+async function submitContact(){
+  const cell=(S.ctForm.cell||'').replace(/\D/g,'');
+  const name=(S.ctForm.name||'').trim();
+  if(!name||cell.length<10){S.ctErr='Enter a name and a 10-digit cell number.';render();return}
+  const r=await api('/pstn/contacts',{method:'POST',body:JSON.stringify({cell,name})});
+  if(r&&r.ok){S.contactNew=r;S.modal='contact-done';await loadAll();render()}
+  else{S.ctErr='Could not add — the server said why in the message above.';render()}
+}
+async function delContact(c){
+  if(!confirm('Remove '+c.name+'? Your phones will no longer be able to dial '+c.ext+', and '+c.name+' will no longer be able to call in.'))return;
+  await api('/pstn/contacts/'+encodeURIComponent(c.ext),{method:'DELETE'});
+  await loadAll();render();
+}
+// An admin ✕ removes the number ENTIRELY, across every family — one row per number is
+// structural. Name the phones that lose the caller so a shared row (e.g. a grandparent
+// approved for two households) can't be cut off without the admin seeing who it hits.
+async function delWL(w){
+  const cell=(typeof w==='string')?w:w.cell, name=(typeof w==='string')?arguments[1]:w.name;
+  const who=String((w&&w.allowed_exts)||'').split(',').filter(Boolean).map(x=>phoneName(x.trim())).join(', ');
+  const msg='Remove '+name+' ('+cell+') from approved callers?'
+    +(who?'\n\nThis removes the number entirely, for every family. '+name+' will no longer be able to ring: '+who+'.':'');
+  if(!confirm(msg))return;
+  await api('/pstn/whitelist/'+encodeURIComponent(cell),{method:'DELETE'});
+  await loadAll();
+}
+async function pairFamily(code){
+  if(!code||!code.trim()){toast('Enter the family’s pairing code.','info');return}
+  const r=await api('/families/pair',{method:'POST',body:JSON.stringify({code:code.trim()})});
+  if(r&&r.ok){toast('Paired with '+r.family_name+' — '+r.created+' connection'+(r.created===1?'':'s')+' sent for their approval.','ok');S.pairCode='';await loadAll()}
+}
+async function delSD(d){await api('/speed-dials/'+d,{method:'DELETE'});await loadAll()}
+async function addUser(u,p,n,r,ph){await api('/users',{method:'POST',body:JSON.stringify({username:u,password:p,name:n,role:r,phones:ph})});S.modal=null;await loadAll()}
+async function delUser(u){if(!confirm('Delete user '+u+'?'))return;await api('/users/'+u,{method:'DELETE'});await loadAll()}
+async function resetUserPw(u){
+  if(!confirm('Reset password for '+u+'? Their current password stops working immediately.'))return;
+  const r=await api('/users/'+u+'/reset-password',{method:'POST'});
+  if(!r){toast('Reset failed');return}
+  showCreds('🔑 New password for '+u,[['Username',u,true],['Password',r.password,true]]);
+}
+// 3.4: one-time sign-in link (7 days, single use) — text this instead of a password.
+async function welcomeLink(u){
+  const r=await api('/users/'+u+'/welcome-link',{method:'POST'});
+  if(!r){toast('Could not make a link');return}
+  showCreds('🔗 Welcome link for '+u,[['Link (7 days, one use)',r.welcome_link,true]]);
+}
+async function changePassword(){
+  if(S.pwForm.new_pw!==S.pwForm.confirm){S.pwMsg='Passwords do not match';render();return}
+  if(S.pwForm.new_pw.length<8){S.pwMsg='Password must be at least 8 characters';render();return}
+  const r=await api('/me/password',{method:'PUT',body:JSON.stringify({current_password:S.pwForm.current,new_password:S.pwForm.new_pw})});
+  if(r){S.pwMsg='Password changed!';S.pwForm={current:'',new_pw:'',confirm:''}}else{S.pwMsg='Current password incorrect'}
+  render();
+}
+async function requestConn(a,b){await api('/connections/request',{method:'POST',body:JSON.stringify({phone_a:a,phone_b:b})});await loadAll()}
+async function approveConn(a,b){await api('/connections/approve',{method:'POST',body:JSON.stringify({phone_a:a,phone_b:b})});await loadAll()}
+async function revokeConn(a,b){if(!confirm('Disconnect these phones?'))return;await api('/connections/revoke',{method:'POST',body:JSON.stringify({phone_a:a,phone_b:b})});await loadAll()}
+async function forceConn(a,b){await api('/connections/force',{method:'POST',body:JSON.stringify({phone_a:a,phone_b:b})});await loadAll()}
+async function dismissReq(id){await api('/line-requests/'+id,{method:'DELETE'});await loadAll()}
+async function markReq(id,status){await api('/line-requests/'+id,{method:'PUT',body:JSON.stringify({status})});await loadAll()}
+function copyInviteLink(){const url=window.location.origin+'/request';navigator.clipboard.writeText(url).then(()=>toast('Invite link copied','ok')).catch(()=>prompt('Copy this link:',url))}
+async function addFamily(name){await api('/families',{method:'POST',body:JSON.stringify({name})});S.modal=null;await loadAll()}
+async function renameFamily(fid,name){await api('/families/'+fid,{method:'PUT',body:JSON.stringify({name})});await loadAll()}
+const TZ_OPTS=[['Eastern','America/New_York'],['Central','America/Chicago'],['Mountain','America/Denver'],['Pacific','America/Los_Angeles']];
+function tzLabel(tz){const m=TZ_OPTS.find(o=>o[1]===tz);return m?m[0]+' time':(tz||'Eastern time')}
+function setFamilyTz(fid,name,cur){
+  openForm({title:'Timezone — '+name,hint:'Quiet hours and “until morning” snooze use this.',
+    fields:[{key:'tz',label:'Timezone',type:'select',value:cur||'America/New_York',options:TZ_OPTS.map(o=>[o[1],o[0]+' time'])}],
+    submit:'Save',onSubmit:async v=>{const r=await api('/families/'+fid,{method:'PUT',body:JSON.stringify({timezone:v.tz})});if(r&&r.ok){S.modal=null;toast('Timezone saved','ok');loadAll()}}});
+}
+async function delFamily(fid){if(!confirm('Delete this family?'))return;await api('/families/'+fid,{method:'DELETE'});await loadAll()}
+async function offboardFamily(f){
+  // Cascade-deletes phones, users, sessions, connections, whitelist — typed-name gate.
+  const typed=prompt('Offboard '+f.name+'?\n\nThis permanently removes '+f.phone_count+' phone(s), '+f.user_count+' login(s), and all their connections and approved callers.\n\nType the family name to confirm:');
+  if(typed===null)return;
+  if(typed.trim().toLowerCase()!==f.name.trim().toLowerCase()){toast('Name did not match — nothing deleted');return}
+  const r=await api('/families/'+f.id+'/offboard',{method:'POST'});
+  if(r?.ok)toast('Offboarded '+f.name);
+  await loadAll();
+}
+async function updatePhoneFamily(pid,familyId){await api('/phones/'+pid+'/family',{method:'PUT',body:JSON.stringify({family_id:familyId})});await loadAll()}
+async function updateUserFamily(username,familyId){await api('/users/'+username+'/family',{method:'PUT',body:JSON.stringify({family_id:familyId})});await loadAll()}
+
+// DOM
+function h(tag,attrs,...kids){
+  const el=document.createElement(tag);
+  if(attrs)Object.entries(attrs).forEach(([k,v])=>{
+    if(v===null||v===undefined)return;
+    if(k==='className')el.className=v;
+    else if(k==='style'&&typeof v==='object')Object.assign(el.style,v);
+    else if(k.startsWith('on'))el.addEventListener(k.slice(2).toLowerCase(),v);
+    else el.setAttribute(k,v);
+  });
+  kids.flat(9).forEach(c=>{if(c!=null&&c!==false)el.append(typeof c==='string'?c:c)});
+  return el;
+}
+const icons={
+  home:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12l9-9 9 9"/><path d="M5 10v10a1 1 0 001 1h3v-6h6v6h3a1 1 0 001-1V10"/></svg>',
+  link:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>',
+  clock:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>',
+  history:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 8v4l3 3"/><path d="M3.05 11a9 9 0 1 1 .5 4"/><polyline points="1 4 3 6.5 6 4"/></svg>',
+  settings:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06A1.65 1.65 0 009 4.6a1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z"/></svg>',
+  phone:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>',
+};
+function copyText(t,label){navigator.clipboard.writeText(t).then(()=>toast((label||'Copied')+' — copied','ok')).catch(()=>prompt('Copy:',t))}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function downloadVCard(name,ext,did){
+  const tel='+1'+did+','+ext;
+  const v='BEGIN:VCARD\r\nVERSION:3.0\r\nFN:'+name+' (Curly Line)\r\nN:'+name+';;;;\r\nTEL;TYPE=CELL,VOICE:'+tel+'\r\nNOTE:One tap rings '+name+' on the Curly Line family phone.\r\nEND:VCARD\r\n';
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([v],{type:'text/vcard'}));a.download=name.replace(/[^\w ]/g,'').trim()+' CurlyLine.vcf';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
+function printDialCard(p){
+  const targets=S.connections.filter(c=>c.status==='active'&&(c.phone_a===p.id||c.phone_b===p.id))
+    .map(c=>c.phone_a===p.id?{ext:c.phone_b,name:c.phone_b_name}:{ext:c.phone_a,name:c.phone_a_name})
+    .filter(t=>t.ext!=='100');
+  const seen=new Set();const rows=targets.filter(t=>!seen.has(t.ext)&&seen.add(t.ext)).sort((a,b)=>a.ext.localeCompare(b.ext))
+    .map(t=>'<div class="row"><span class="ext">'+esc(t.ext)+'</span><span class="name">'+esc(phoneName(t.ext)||t.name)+'</span></div>').join('');
+  if(!rows){alert('No connections yet — connect this phone to someone first.');return}
+  const w=window.open('','_blank');if(!w){alert('Allow pop-ups to print the dial card.');return}
+  w.document.write('<html><head><title>'+esc(p.name)+' — Dial Card</title><style>body{font-family:Georgia,\'Times New Roman\',serif;background:#fffdf6;color:#3a2f1e;padding:36px 40px;max-width:430px;margin:0 auto}h1{font-size:24px;color:#a87c24;margin:0 0 2px}h2{font-size:15px;font-weight:normal;color:#8a7350;margin:0 0 20px;font-style:italic}.row{display:flex;align-items:baseline;gap:16px;padding:12px 0;border-bottom:1px dashed #d8c9a8}.ext{font-size:34px;font-weight:bold;letter-spacing:3px;min-width:86px}.name{font-size:19px}.foot{margin-top:22px;font-size:12px;color:#8a7350;text-align:center}.no911{margin-top:20px;border:2px solid #b3452e;border-radius:8px;padding:10px 14px;color:#b3452e;font-size:14px;font-weight:bold;text-align:center}@media print{body{padding:10px 16px}}</style></head><body><h1>&#128222; '+esc(p.name)+'&rsquo;s Phone</h1><h2>Who can I call?</h2>'+rows+'<div class="no911">&#9888; 911 is DISABLED on this phone<br><span style="font-weight:normal;font-size:12px">In an emergency, use a grown-up&rsquo;s cell phone</span></div><div class="foot">Curly Line &middot; pick up the phone and dial &middot; made with &hearts; for our family</div><scr'+'ipt>setTimeout(()=>window.print(),300)</scr'+'ipt></body></html>');
+  w.document.close()}
+function svgIcon(n){const d=document.createElement('div');d.innerHTML=icons[n];return d.firstChild}
+function phoneName(ext){const p=S.phones.find(x=>x.id===ext);if(p)return p.name;const d=String(ext).replace(/\D/g,'').slice(-10);if(d.length===10){const w=(S.pstnWL&&S.pstnWL.whitelist||[]).find(x=>String(x.cell).replace(/\D/g,'').slice(-10)===d);if(w)return w.name;const f=(S.fwds||[]).find(x=>String(x.cell).replace(/\D/g,'').slice(-10)===d);if(f)return f.name;return '('+d.slice(0,3)+') '+d.slice(3,6)+'-'+d.slice(6)}return ext}
+function fmtDuration(s){if(!s)return'—';const m=Math.floor(s/60),sec=s%60;return m>0?m+'m '+sec+'s':sec+'s'}
+function fmtTime(ts){
+  if(!ts)return'';
+  try{const d=new Date(ts),now=new Date(),diff=now-d;if(isNaN(d))return ts;
+  if(diff<86400000)return d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+  if(diff<604800000)return d.toLocaleDateString([],{weekday:'short'})+' '+d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+  return d.toLocaleDateString([],{month:'short',day:'numeric'})}catch{return ts}
+}
+function fmtDay(ts){
+  if(!ts)return'';
+  try{const d=new Date(ts);if(isNaN(d))return'';
+  const today=new Date(),y=new Date();y.setDate(today.getDate()-1);
+  const sameDay=(a,b)=>a.toDateString()===b.toDateString();
+  if(sameDay(d,today))return'Today';
+  if(sameDay(d,y))return'Yesterday';
+  return d.toLocaleDateString([],{weekday:'long',month:'short',day:'numeric'})}catch{return''}
+}
+function fmtLastSeen(ts){
+  if(!ts)return'Never seen';
+  const d=new Date(ts*1000),now=new Date(),diff=Math.floor((now-d)/1000);
+  if(diff<60)return'Last seen just now';
+  if(diff<3600)return'Last seen '+Math.floor(diff/60)+'m ago';
+  if(diff<86400)return'Last seen '+Math.floor(diff/3600)+'h ago';
+  return'Last seen '+d.toLocaleDateString([],{month:'short',day:'numeric'});
+}
+function fmtSnoozeUntil(ts){
+  if(!ts)return'';
+  const d=new Date(ts*1000);
+  return d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+}
+
+// Pending connection count
+function pendingCount(){
+  const myFamily=S.user?.family_id||'';
+  const myFamilyPhoneIds=new Set(S.phones.filter(p=>p.family_id===myFamily).map(p=>p.id));
+  return S.connections.filter(c=>c.status==='pending'&&c.type!=='family'&&!myFamilyPhoneIds.has(c.requested_by)).length;
+}
+
+// ============================================================
+// Pages
+// ============================================================
+function renderLogin(){
+  // Login field values live on S so toggling show-password doesn't wipe what's typed.
+  const pwField=h('div',{style:{position:'relative'}},
+    h('input',{className:'input','aria-label':'Password',placeholder:'Password',type:S.showPw?'text':'password',autocomplete:'current-password',name:'password',value:S.loginP||'',style:{paddingRight:'46px',marginBottom:0},onInput:e=>{S.loginP=e.target.value},onKeydown:e=>{if(e.key==='Enter')doLogin(S.loginU||'',S.loginP||'')}}),
+    h('button',{type:'button','aria-label':S.showPw?'Hide password':'Show password',style:{position:'absolute',right:'6px',top:'6px',background:'none',border:'none',cursor:'pointer',fontSize:'18px',padding:'4px 8px'},onClick:()=>{S.showPw=!S.showPw;render()}},S.showPw?'🙈':'👁'));
+  return h('div',{className:'login-wrap'},
+    h('div',{className:'login-card fade-in'},
+      h('h1',null,'📞 Curly Line'),
+      h('p',null,'Family Phone Network'),
+      h('input',{className:'input','aria-label':'Username',placeholder:'Username',type:'text',autocapitalize:'none',autocomplete:'username',name:'username',value:S.loginU||'',onInput:e=>{S.loginU=e.target.value}}),
+      pwField,
+      h('button',{className:'login-btn',style:{marginTop:'12px'},onClick:()=>doLogin(S.loginU||'',S.loginP||'')},'Sign In'),
+      S.loginError?h('div',{className:'login-error'},S.loginError):null,
+      h('p',{style:{fontSize:'12px',color:'var(--textDim)',marginTop:'16px'}},'Trouble signing in? Contact the person who set up your phones. They can reset your password.'),
+    )
+  );
+}
+
+function renderTabBar(){
+  const isAdmin=S.user?.role==='admin';
+  const pending=pendingCount();
+  const tabs=[
+    {id:'home',label:'Home',icon:'home'},
+    {id:'connections',label:'Connect',icon:'link',badge:pending},
+    {id:'calls',label:'Calls',icon:'history'},
+    {id:'quiet',label:'Quiet Hrs',icon:'clock'},
+    ...(S.pstnWL&&S.pstnWL.did?[{id:'line',label:'Number',icon:'phone'}]:[]),
+    ...(isAdmin?[{id:'boxes',label:'Boxes',icon:'phone'}]:[]),
+    {id:'settings',label:isAdmin?'Settings':'Account',icon:'settings'},
+  ];
+  return h('div',{className:'tab-bar'},
+    ...tabs.map(t=>{
+      const aria=t.label+(t.badge?(', '+t.badge+' pending'):'')+(S.tab===t.id?', current':'');
+      const btn=h('button',{className:'tab-btn'+(S.tab===t.id?' active':''),'aria-label':aria,'aria-current':S.tab===t.id?'page':null,onClick:()=>{S.tab=t.id;render()}});
+      const ico=svgIcon(t.icon);ico.setAttribute('aria-hidden','true');btn.appendChild(ico);
+      btn.appendChild(document.createTextNode(t.label));
+      if(t.badge)btn.appendChild(h('span',{className:'tab-badge'},String(t.badge)));
+      return btn;
+    })
+  );
+}
+
+function renderHome(){
+  const isAdmin=S.user?.role==='admin';
+  const myFamily=S.user?.family_id||'';
+  const byRealFirst=(a,b)=>((a.virtual?1:0)-(b.virtual?1:0))||a.id.localeCompare(b.id);
+  const myFamilyPhones=S.phones.filter(p=>p.family_id===myFamily).sort(byRealFirst);
+  const otherPhones=S.phones.filter(p=>p.family_id!==myFamily);
+  const otherByFamily={};
+  otherPhones.forEach(p=>{const key=p.family_name||'Other';if(!otherByFamily[key])otherByFamily[key]=[];otherByFamily[key].push(p)});
+  Object.values(otherByFamily).forEach(list=>list.sort(byRealFirst));
+  const realPhones=S.phones.filter(p=>!p.virtual);
+  const online=realPhones.filter(p=>p.status==='online').length;
+  // The family-card header count must describe THAT family, not the whole visible network
+  // (a parent with all 4 phones up was seeing "3/7" once guests were counted in).
+  const myReal=myFamilyPhones.filter(p=>!p.virtual);
+  const myOnline=myReal.filter(p=>p.status==='online').length;
+  const myFamilyPhoneIds=new Set(myFamilyPhones.map(p=>p.id));
+  const pending=pendingCount();
+  const banner=pending?h('div',{className:'banner',style:{cursor:'pointer'},onClick:()=>{S.tab='connections';render()}},h('span',{className:'banner-icon'},'🔔'),h('span',null,pending+' connection request'+(pending>1?'s':'')+' waiting for your approval')):null;
+
+  function renderPhoneItem(p,canManage){
+    const snoozed=p.snoozed;
+    const avatarClass='phone-avatar'+(snoozed?' snoozed':p.status==='online'?' online':'');
+    let statusEl;
+    if(snoozed){statusEl=h('span',{className:'status-badge snoozed'},'😴 '+(p.snooze_label||'Snoozed'))}
+    else if(p.virtual){statusEl=h('span',{className:'status-badge',style:{background:'rgba(212,164,74,.12)',color:'var(--warm, #d4a44a)'}},S.outbound===false?'📱 Cell — not active yet':'📱 Cell')}
+    else if(p.status==='online'){statusEl=h('span',{className:'status-badge online'},'● Online')}
+    else if(!p.last_seen){statusEl=h('div',null,h('span',{className:'status-badge offline'},'○ Waiting to connect'),h('div',{className:'phone-lastseen',style:{fontStyle:'normal'}},'Plug the small phone box into your router with the included cables.'))}
+    else{statusEl=h('div',null,h('span',{className:'status-badge offline'},'○ Not working'),h('div',{className:'phone-lastseen',style:{fontStyle:'normal'}},"Calls won't go through. Try unplugging the small box for 10 seconds, then plug it back in — it usually comes back within a few minutes."),h('div',{className:'phone-lastseen'},fmtLastSeen(p.last_seen)))}
+    const item=h('div',{className:'phone-item',style:{flexDirection:'column',alignItems:'stretch'}},
+      h('div',{style:{display:'flex',alignItems:'center',justifyContent:'space-between'}},
+        h('div',{className:'phone-left'},h('div',{className:avatarClass},p.id),h('div',null,h('div',{className:'phone-name'},p.name),h('div',{className:'phone-ext'},'Number '+p.id))),
+        h('div',{style:{display:'flex',alignItems:'center',gap:'8px'}},
+          statusEl)));
+    if(canManage){
+      item.appendChild(h('div',{className:'snooze-row',role:'group','aria-label':'Ringing'},
+        h('span',{style:{fontSize:'12px',color:'var(--textDim)',alignSelf:'center',marginRight:'2px'}},'Ringing:'),
+        h('button',{className:'snooze-btn'+(snoozed?'':' sel'),onClick:()=>setSnooze(p.id,'off')},'📞 On'),
+        h('button',{className:'snooze-btn'+(snoozed&&p.snooze_label==='30 minutes'?' sel':''),onClick:()=>setSnooze(p.id,'30min')},'🔇 30 min'),
+        h('button',{className:'snooze-btn'+(snoozed&&p.snooze_label&&p.snooze_label.startsWith('until')?' sel':''),onClick:()=>setSnooze(p.id,'morning')},'🌙 Until morning')));
+      if(!p.virtual&&!p.webrtc)item.appendChild(h('div',{className:'snooze-row'},
+        h('button',{className:'snooze-btn',onClick:()=>printDialCard(p)},'🖨 Dial card'),
+        // 3.2: prove the box works / find it in the toy bin — rings up to 30s, plays a clip if answered.
+        p.status==='online'?h('button',{className:'snooze-btn','aria-label':'Ring '+p.name,onClick:()=>ringPhone(p)},'🔔 Ring it'):null));
+    }
+    return item;
+  }
+
+  const sections=[];
+  if(myFamilyPhones.length){
+    const myFamilyName=myFamilyPhones[0]?.family_name||'Our Family';
+    sections.push(h('div',{className:'card'},
+      h('div',{className:'card-title'},h('span',null,'🏠 '+myFamilyName),h('span',{style:{fontSize:'12px',color:'var(--textDim)',fontWeight:'400'}},myOnline+'/'+myReal.length+' online')),
+      h('div',{style:{fontSize:'13px',color:'var(--textDim)',marginBottom:'10px'}},'To call someone, pick up any Curly Line phone and dial their number.'),
+      ...myFamilyPhones.map(p=>renderPhoneItem(p,isAdmin||myFamilyPhoneIds.has(p.id)))));
+  }
+  const familyNames=Object.keys(otherByFamily).sort();
+  if(isAdmin&&familyNames.length){
+    // Admin home is exceptions-first: at 14 families a flat list is ~250 controls.
+    // Healthy families collapse to a one-line summary; anything wrong floats to the top.
+    S.famExpanded=S.famExpanded||{};
+    if(S.trunkOk===false){
+      sections.push(h('div',{className:'card',style:{borderColor:'var(--red)'}},
+        h('div',{className:'card-title'},'🚨 Family line (Telnyx trunk) is down'),
+        h('div',{style:{fontSize:'13px'}},'Registration is "'+(S.trunk||'unknown')+'" — inbound calls to the family number are failing. The monitor re-sends REGISTER every 15 min. If it persists: Telnyx balance/credentials, then `pjsip show registration telnyx-reg`.')));
+    }
+    const exceptions=otherPhones.filter(p=>!p.virtual&&!p.webrtc&&p.status!=='online');
+    if(exceptions.length){
+      sections.push(h('div',{className:'card'},
+        h('div',{className:'card-title'},'⚠️ Needs attention'),
+        ...exceptions.map(p=>renderPhoneItem(p,true))));
+    }
+    const items=[];
+    familyNames.forEach(fname=>{
+      const list=otherByFamily[fname];
+      const real=list.filter(p=>!p.virtual&&!p.webrtc);
+      const on=real.filter(p=>p.status==='online').length;
+      const expanded=!!S.famExpanded[fname];
+      const trouble=real.length&&on<real.length;
+      const summary=(real.length?on+'/'+real.length+' online':'cells only')+(expanded?' ▾':' ▸');
+      items.push(h('div',{className:'family-header guest-header',style:{cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'space-between'},onClick:()=>{S.famExpanded[fname]=!expanded;render()}},
+        h('span',null,h('span',{className:'family-header-icon'},trouble?'⚠️':'🤝'),fname),
+        h('span',{style:{fontSize:'12px',fontWeight:'400',color:trouble?'var(--warm, #d4a44a)':'var(--textDim)'}},summary)));
+      if(expanded)list.forEach(p=>items.push(renderPhoneItem(p,true)));
+    });
+    sections.push(h('div',{className:'card'},h('div',{className:'card-title'},'Families'),...items));
+  } else if(familyNames.length){
+    const items=[];
+    familyNames.forEach(fname=>{
+      items.push(h('div',{className:'family-header guest-header'},h('span',{className:'family-header-icon'},'🤝'),fname));
+      otherByFamily[fname].forEach(p=>items.push(renderPhoneItem(p,isAdmin)));
+    });
+    sections.push(h('div',{className:'card'},h('div',{className:'card-title'},'Connected Families'),...items));
+  }
+  if(!myFamilyPhones.length&&!familyNames.length){
+    sections.push(h('div',{className:'card'},h('div',{className:'card-title'},`Network · ${online}/${realPhones.length} online`),...S.phones.map(p=>renderPhoneItem(p,isAdmin))));
+  }
+  const showWelcome=!isAdmin&&!localStorage.getItem('cl_welcome_seen');
+  const welcome=showWelcome?h('div',{className:'card',style:{borderColor:'var(--warm)'}},
+    h('div',{className:'card-title'},h('span',null,'👋 Welcome to Curly Line'),h('button',{'aria-label':'Dismiss',style:{background:'none',border:'none',color:'var(--textDim)',fontSize:'18px',cursor:'pointer'},onClick:()=>{localStorage.setItem('cl_welcome_seen','1');render()}},'✕')),
+    h('div',{style:{fontSize:'14px',lineHeight:'1.5'}},'Curly Line is your family phone network. To call someone, pick up any Curly Line phone and dial their number. Your kids use the physical phones — this app is just for you: approve who can call, and set quiet hours. These phones cannot call 911 — in an emergency use a cell phone.')):null;
+  const staleBanner=S.statusStale?h('div',{className:'banner'},h('span',{className:'banner-icon'},'⚠️'),h('span',null,"Can't reach the phone network — status may be out of date.")):null;
+  const note911=h('div',{style:{fontSize:'13px',color:'var(--textDim)',textAlign:'center',padding:'12px 8px'}},"Curly Line phones can't call 911. In an emergency, use a cell phone.");
+  // Family-only warmth: a first-name greeting + a coil-cord divider (motif as a throughline).
+  const greeting=!isAdmin?h('div',{className:'greet'},h('h2',null,'Hi '+((S.user.name||'').trim().split(' ')[0]||'there')+' 👋')):null;
+  const coilDiv=!isAdmin?h('div',{className:'coil-divider','aria-hidden':'true'}):null;
+  return h('div',{className:'page fade-in'},greeting,welcome,staleBanner,banner,...sections,coilDiv,note911);
+}
+
+function renderConnections(){
+  const isAdmin=S.user?.role==='admin';
+  const myFamily=S.user?.family_id||'';
+  const myFamilyPhoneIds=new Set(S.phones.filter(p=>p.family_id===myFamily).map(p=>p.id));
+  const familyConns=S.connections.filter(c=>c.type==='family');
+  const guestConns=S.connections.filter(c=>c.type!=='family');
+  const pending=guestConns.filter(c=>c.status==='pending'&&!myFamilyPhoneIds.has(c.requested_by));
+
+  function renderConnItem(c,isFamilyType){
+    const statusLabel={active:'● Connected',pending:'◐ Pending',none:'○ Not Connected',revoked:'✕ Disconnected'}[c.status]||c.status;
+    let actions=[];
+    if(isFamilyType){
+      if(isAdmin&&c.status==='active')actions.push(h('button',{className:'btn btn-sm btn-danger',onClick:()=>revokeConn(c.phone_a,c.phone_b)},'Disconnect'));
+    }else{
+      if(isAdmin){
+        if(c.status==='active')actions.push(h('button',{className:'btn btn-sm btn-danger',onClick:()=>revokeConn(c.phone_a,c.phone_b)},'Disconnect'));
+        else if(c.status==='pending'){actions.push(h('button',{className:'btn btn-sm btn-green',onClick:()=>forceConn(c.phone_a,c.phone_b)},'Approve'));actions.push(h('button',{className:'btn btn-sm btn-ghost',onClick:()=>revokeConn(c.phone_a,c.phone_b)},'Deny'))}
+        else actions.push(h('button',{className:'btn btn-sm btn-primary',onClick:()=>forceConn(c.phone_a,c.phone_b)},'Connect'));
+      }else{
+        if(c.status==='active')actions.push(h('button',{className:'btn btn-sm btn-danger',onClick:()=>revokeConn(c.phone_a,c.phone_b)},'Disconnect'));
+        else if(c.status==='pending'){
+          const weRequested=myFamilyPhoneIds.has(c.requested_by);
+          if(weRequested)actions.push(h('span',{style:{fontSize:'11px',color:'var(--orange)',fontStyle:'italic'}},'Waiting for approval'));
+          else{actions.push(h('button',{className:'btn btn-sm btn-green',onClick:()=>approveConn(c.phone_a,c.phone_b)},'Approve'));actions.push(h('button',{className:'btn btn-sm btn-ghost',onClick:()=>revokeConn(c.phone_a,c.phone_b)},'Deny'))}
+        }else actions.push(h('button',{className:'btn btn-sm btn-primary',onClick:()=>requestConn(c.phone_a,c.phone_b)},'Request'));
+      }
+    }
+    const familyLabel=c.phone_a_family&&c.phone_b_family&&c.phone_a_family!==c.phone_b_family?' ('+c.phone_b_family+')':'';
+    return h('div',{className:'conn-item'},
+      h('div',{className:'conn-info'},h('div',{className:'conn-names'},c.phone_a_name+' ↔ '+c.phone_b_name+familyLabel),h('span',{className:'conn-status '+c.status},statusLabel)),
+      h('div',{className:'conn-actions'},...actions));
+  }
+
+  // Build the "Add Guest Connection" section
+  const selectedPhones=new Set();
+  function renderAvailable(){
+    // selections: Map of "myPhoneId:targetPhoneId" -> true
+    const selections=new Set();
+
+    const searchEl=h('input',{className:'search-input',placeholder:'🔍 Search families or phones...',onInput:e=>{
+      const term=e.target.value.toLowerCase();
+      const container=e.target.parentElement;
+      container.querySelectorAll('.avail-family').forEach(el=>{
+        const familyName=el.dataset.family||'';
+        const items=el.querySelectorAll('.avail-target');
+        let anyVisible=false;
+        items.forEach(it=>{
+          const visible=!term||it.textContent.toLowerCase().includes(term)||familyName.toLowerCase().includes(term);
+          it.style.display=visible?'':'none';
+          if(visible)anyVisible=true;
+        });
+        el.style.display=anyVisible?'':'none';
+        const body=el.querySelector('.avail-body');
+        if(body&&term&&anyVisible)body.style.display='';
+      });
+    }});
+
+    const hasAny=S.availableFamilies.some(f=>f.has_available);
+    if(!hasAny)return h('div',{className:'empty'},'All phones are fully connected!');
+
+    const familyEls=S.availableFamilies.filter(f=>f.has_available).map(f=>{
+      const phoneEls=f.phones.filter(p=>!p.fully_connected).map(p=>{
+        // Show which of my phones aren't connected to this target
+        const missingEls=p.not_connected_to.map(my=>{
+          const key=my.id+':'+p.id;
+          return h('label',{className:'avail-phone',style:{marginLeft:'12px'}},
+            h('input',{type:'checkbox',onChange:e=>{if(e.target.checked)selections.add(key);else selections.delete(key)}}),
+            h('span',null,my.name+' ↔ '+p.name),
+            h('span',{className:'avail-phone-ext'},'('+my.id+' ↔ '+p.id+')'));
+        });
+        // Show already-connected as dim text
+        const connectedEls=p.connected_to.map(my=>
+          h('div',{style:{marginLeft:'12px',fontSize:'11px',color:'var(--textDim)',padding:'4px 0'}},
+            '✓ '+my.name+' ↔ '+p.name+(my.status==='pending'?' (pending)':'')));
+        return h('div',{className:'avail-target',style:{marginBottom:'8px'}},
+          h('div',{style:{fontSize:'13px',fontWeight:'500',marginBottom:'2px'}},p.name+' ('+p.id+')'),
+          ...connectedEls,...missingEls);
+      });
+      if(!phoneEls.length)return null;
+      const body=h('div',{className:'avail-body',style:{display:'none'}},...phoneEls);
+      const arrow=h('span',{style:{fontSize:'10px',marginRight:'6px',display:'inline-block',width:'12px'}},'▸');
+      const header=h('div',{className:'avail-family-name',style:{cursor:'pointer',userSelect:'none',padding:'6px 0'},onClick:()=>{const open=body.style.display!=='none';body.style.display=open?'none':'';arrow.textContent=open?'▸':'▾'}},arrow,f.name+' · '+phoneEls.length+' phone'+(phoneEls.length>1?'s':''));
+      return h('div',{className:'avail-family','data-family':f.name},header,body);
+    }).filter(Boolean);
+
+    if(!familyEls.length)return h('div',{className:'empty'},'All phones are fully connected!');
+
+    return h('div',null,searchEl,...familyEls,
+      h('div',{style:{marginTop:'12px',textAlign:'right'}},
+        h('button',{className:'btn btn-primary',onClick:async()=>{
+          if(!selections.size)return;
+          for(const key of selections){
+            const [myPid,targetPid]=key.split(':');
+            await requestConn(myPid,targetPid);
+          }
+        }},'Request Connection')));
+  }
+
+  return h('div',{className:'page fade-in'},
+    pending.length?h('div',{className:'banner'},h('span',{className:'banner-icon'},'🔔'),h('span',null,pending.length+' connection request'+(pending.length>1?'s':'')+' need'+(pending.length>1?'':'s')+' your approval')):null,
+    familyConns.length?h('div',{className:'card'},h('div',{className:'card-title'},'🏠 Family Connections'),h('div',{style:{fontSize:'12px',color:'var(--textDim)',marginBottom:'12px'}},'Phones in your family are always connected.'),...familyConns.map(c=>renderConnItem(c,true))):null,
+    h('div',{className:'card'},h('div',{className:'card-title'},'🤝 Guest Connections'),h('div',{style:{fontSize:'12px',color:'var(--textDim)',marginBottom:'12px'}},'Both sides must approve before calls work between families.'),guestConns.length?h('div',null,...guestConns.map(c=>renderConnItem(c,false))):h('div',{className:'empty'},'No guest connections yet.')),
+    isAdmin?h('div',{className:'card'},h('div',{className:'card-title'},'Add Guest Connection (admin)'),renderAvailable()):null,
+    (!isAdmin&&S.user?.role==='parent')?h('div',{className:'card'},
+      h('div',{className:'card-title'},'🔗 Connect with another family'),
+      h('div',{style:{fontSize:'12px',color:'var(--textDim)',marginBottom:'12px'}},'Families are private. To connect, trade codes with a family you know, then enter theirs below. They approve before any calls work.'),
+      h('div',{style:{background:'var(--card2)',borderRadius:'8px',padding:'12px',marginBottom:'12px',textAlign:'center'}},
+        h('div',{style:{fontSize:'11px',color:'var(--textDim)',marginBottom:'4px'}},'Your family’s code'),
+        h('div',{style:{fontSize:'26px',fontWeight:'700',letterSpacing:'3px',fontFamily:'monospace'}},S.myCode||'······'),
+        S.myCode?h('button',{className:'btn btn-sm btn-ghost',style:{marginTop:'6px'},onClick:()=>{navigator.clipboard&&navigator.clipboard.writeText(S.myCode);toast('Code copied','ok')}},'📋 Copy'):null),
+      h('label',{style:{fontSize:'12px',color:'var(--textDim)'}},'Enter another family’s code'),
+      (()=>{const inp=h('input',{className:'input',placeholder:'ABC123',autocapitalize:'characters',value:S.pairCode||'',onInput:e=>{S.pairCode=e.target.value}});
+        return h('div',null,inp,h('button',{className:'btn btn-primary',style:{width:'100%'},onClick:()=>pairFamily(S.pairCode)},'Connect'))})()):null,
+    h('div',{className:'card',style:{textAlign:'center'}},h('div',{style:{fontSize:'13px',color:'var(--textDim)',marginBottom:'10px'}},'Know a family that wants their own Curly Line?'),h('button',{className:'btn btn-primary',onClick:copyInviteLink},'📋 Copy Invite Link')));
+}
+
+function renderCalls(){
+  return h('div',{className:'page fade-in'},
+    h('div',{className:'card'},
+      h('div',{className:'card-title'},'Recent Calls'),
+      S.calls.length===0
+        ?h('div',{className:'empty'},'No calls yet — pick up the phone!')
+        :h('div',null,...(()=>{
+            const out=[];let lastDay=null;
+            S.calls.forEach(c=>{
+              const day=fmtDay(c.start);
+              if(day!==lastDay){out.push(h('div',{className:'call-day'},day));lastDay=day}
+              const answered=c.disposition==='ANSWERED';
+              // 1.7 (2026-09-05): a call that never connected (dead trunk, busy circuit) is not
+              // the same as one nobody picked up. Say which, so an outage doesn't read as 'ignored'.
+              const outcome=answered?'Answered':(c.disposition==='NO ANSWER'?'No answer':c.disposition==='BUSY'?'Busy':'Didn’t connect');
+              const ocolor=answered?'var(--green)':(outcome==='Didn’t connect'?'var(--red)':'var(--orange)');
+              out.push(h('div',{className:'call-item'},
+                h('div',{className:'call-left'},
+                  h('div',{className:'call-icon '+(answered?'answered':'missed')},answered?'↗':'↙'),
+                  h('div',null,h('div',{className:'call-name'},h('span',{style:{fontWeight:'600',color:ocolor}},outcome+' '),phoneName(c.from_ext)+' called '+phoneName(c.to_ext)),h('div',{className:'call-time'},fmtTime(c.start))),
+                ),
+                h('div',{className:'call-dur'},answered?fmtDuration(c.billsec):''),
+              ));
+            });
+            return out;
+          })()),
+    ),
+  );
+}
+
+function renderQuiet(){
+  return h('div',{className:'page fade-in'},
+    h('div',{className:'card'},
+      h('div',{className:'card-title'},'Quiet Hours'),
+      h('div',{style:{fontSize:'12px',color:'var(--textDim)',marginBottom:'12px'}},'Schedule recurring quiet hours. For quick silencing, use Snooze on the Home tab.'),
+      ...S.quietHours.map(qh=>{
+        const edit=S.qhEdits[qh.phone_id]||{};
+        const curStart=edit.start||qh.start,curEnd=edit.end||qh.end;
+        const dirty=edit.start||edit.end;
+        return h('div',{className:'qh-item'},
+          h('div',{className:'qh-top'},
+            h('div',null,h('div',{className:'qh-label'},qh.label),h('div',{className:'qh-sub'},'Number '+qh.phone_id)),
+            h('button',{className:'toggle'+(qh.enabled?' on':''),role:'switch','aria-checked':qh.enabled?'true':'false','aria-label':'Quiet hours for '+qh.label,onClick:()=>toggleQH(qh.phone_id)}),
+          ),
+          qh.enabled?h('div',{className:'qh-times'},
+            h('span',null,'From'),
+            h('input',{type:'time',value:curStart,onInput:e=>{if(!S.qhEdits[qh.phone_id])S.qhEdits[qh.phone_id]={};S.qhEdits[qh.phone_id].start=e.target.value;render()}}),
+            h('span',null,'to'),
+            h('input',{type:'time',value:curEnd,onInput:e=>{if(!S.qhEdits[qh.phone_id])S.qhEdits[qh.phone_id]={};S.qhEdits[qh.phone_id].end=e.target.value;render()}}),
+            h('button',{className:'btn btn-primary btn-sm',disabled:!dirty,style:dirty?null:{opacity:.5,cursor:'default'},onClick:()=>{if(dirty)saveQH(qh.phone_id)}},'Save'),
+          ):null,
+        );
+      }),
+    ),
+  );
+}
+
+function renderSettings(){
+  const isAdmin=S.user?.role==='admin';
+  if(!isAdmin)return renderAccount();
+
+  function familyDropdown(currentFamilyId,onChange){
+    const sel=h('select',{className:'input',style:{width:'auto',padding:'4px 8px',fontSize:'11px',margin:'0'},onChange:e=>onChange(e.target.value)});
+    sel.appendChild(h('option',{value:''},'— None —'));
+    S.families.forEach(f=>{const opt=h('option',{value:f.id},f.name);if(f.id===currentFamilyId)opt.selected=true;sel.appendChild(opt)});
+    return sel;
+  }
+
+  // Accordion: the flat version rendered every phone/user/family/request at once
+  // (~4300px). Sections collapse to a counted header; pending requests auto-open.
+  if(!S.settingsOpen)S.settingsOpen={requests:S.lineRequests.some(r=>r.status==='pending')};
+  function section(key,label,meta,actions,build){
+    const open=!!S.settingsOpen[key];
+    const card=h('div',{className:'card'},
+      h('div',{className:'card-title',style:{cursor:'pointer'},onClick:()=>{S.settingsOpen[key]=!open;render()}},
+        h('span',null,(open?'▾ ':'▸ ')+label+(meta?' '+meta:'')),
+        actions&&actions.length?h('div',{style:{display:'flex',gap:'6px'},onClick:e=>e.stopPropagation()},...actions):null));
+    if(open)build().forEach(el=>{if(el)card.appendChild(el)});
+    return card;
+  }
+
+  return h('div',{className:'page fade-in'},
+    // Families
+    section('families','Families','('+S.families.length+')',
+      [h('button',{className:'btn btn-sm btn-primary',onClick:()=>{S.famwizReq=null;S.modal='famwiz';render()}},'🚀 Onboard'),
+       h('button',{className:'btn btn-sm btn-ghost',onClick:()=>{S.modal='family';render()}},'+ Add')],
+      ()=>S.families.map(f=>h('div',{style:{padding:'10px 0',borderBottom:'1px solid var(--border)'}},
+        h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center'}},
+          h('div',null,h('div',{style:{fontSize:'14px',fontWeight:'500'}},f.name),h('div',{style:{fontSize:'11px',color:'var(--textDim)'}},f.phone_count+' phones · '+f.user_count+' users'+(f.invite_code?' · code '+f.invite_code:'')),f.address?h('div',{style:{fontSize:'11px',color:'var(--textDim)'}},'📍 '+f.address.replace(/\n/g,', ')):h('div',{style:{fontSize:'11px',color:'var(--textDim)'}},'📍 no address on file'),h('div',{style:{fontSize:'11px',color:'var(--textDim)'}},'🕐 '+tzLabel(f.timezone))),
+          h('div',{style:{display:'flex',gap:'6px',flexWrap:'wrap'}},
+            h('button',{className:'btn btn-sm btn-ghost',onClick:()=>openForm({title:'Address — '+f.name,hint:'Street, city, state ZIP. For our records only — 911 stays disabled on Curly Line.',fields:[{key:'address',label:'Service address',type:'textarea',value:f.address||'',placeholder:'123 Main St\nGrand Rapids, MI 49503'}],submit:'Save',onSubmit:async v=>{const r=await api('/families/'+f.id,{method:'PUT',body:JSON.stringify({address:v.address})});if(r&&r.ok){S.modal=null;loadAll()}}})},'Address'),
+            h('button',{className:'btn btn-sm btn-ghost',onClick:()=>setFamilyTz(f.id,f.name,f.timezone)},'Timezone'),
+            h('button',{className:'btn btn-sm btn-ghost',onClick:()=>openForm({title:'Rename family',fields:[{key:'name',label:'Family name',type:'text',value:f.name}],submit:'Rename',onSubmit:async v=>{if(!v.name.trim())return;S.modal=null;await renameFamily(f.id,v.name.trim())}})},'Rename'),
+            f.phone_count===0&&f.user_count===0?h('button',{className:'btn btn-sm btn-ghost','aria-label':'Delete empty family '+f.name,onClick:()=>delFamily(f.id)},'✕')
+              :(f.id!==(S.user?.family_id||''))?h('button',{className:'btn btn-sm btn-ghost',style:{color:'var(--orange)'},onClick:()=>offboardFamily(f)},'Offboard'):null))))),
+    // Phones with family dropdown
+    section('phones','Phones','('+S.phones.length+')',
+      [h('button',{className:'btn btn-sm btn-primary',onClick:()=>{S.modal='phone';render()}},'+ Add')],
+      ()=>S.phones.map(p=>h('div',{className:'phone-item',style:{flexDirection:'column',alignItems:'stretch'}},
+        h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center'}},
+          h('div',{className:'phone-left'},h('div',{className:'phone-avatar'+(p.status==='online'?' online':'')},p.id),h('div',null,h('div',{className:'phone-name'},p.name),h('div',{className:'phone-ext'},'Ext. '+p.id),p.virtual?null:h('button',{className:'btn btn-sm btn-ghost',style:{fontSize:'10px',padding:'2px 8px',marginTop:'2px'},onClick:e=>{e.stopPropagation();revealSecret(p.id)}},'🔑 Secret'))),
+          h('button',{className:'btn btn-sm btn-ghost','aria-label':'Delete phone '+p.name,onClick:()=>delPhone(p.id)},'✕')),
+        h('div',{style:{display:'flex',alignItems:'center',gap:'8px',marginTop:'6px',marginLeft:'44px',flexWrap:'wrap'}},
+          h('span',{style:{fontSize:'11px',color:'var(--textDim)'}},'Family:'),
+          familyDropdown(p.family_id||'',fid=>updatePhoneFamily(p.id,fid)),
+          h('span',{style:{fontSize:'11px',color:'var(--textDim)',marginLeft:'8px'}},'MAC:'),
+          p.mac?h('span',{style:{fontSize:'11px',color:'var(--warm)',fontFamily:'monospace'}},p.mac):h('span',{style:{fontSize:'11px',color:'var(--textDim)',fontStyle:'italic'}},'not set'),
+          h('button',{className:'btn btn-sm btn-ghost',style:{fontSize:'10px',padding:'2px 8px'},onClick:()=>openForm({title:'MAC address — '+p.name,hint:'On the label under the box, 12 hex characters. Colons optional.',fields:[{key:'mac',label:'MAC',type:'text',value:p.mac||'',placeholder:'ec:74:d7:xx:xx:xx'}],submit:'Save',onSubmit:async v=>{const r=await api('/phones/'+p.id+'/mac',{method:'PUT',body:JSON.stringify({mac:v.mac})});if(r&&r.ok){S.modal=null;loadAll()}}})},'edit'))))),
+    // Speed Dials
+    section('speeddials','Speed Dials','('+S.speedDials.length+')',
+      [h('button',{className:'btn btn-sm btn-primary',onClick:()=>{S.modal='sd';render()}},'+ Add')],
+      ()=>[h('div',{className:'sd-grid'},...S.speedDials.map(sd=>h('div',{className:'sd-item',style:{cursor:'pointer'},onClick:()=>{if(confirm('Delete speed dial '+sd.digit+'?'))delSD(sd.digit)}},h('div',{className:'sd-digit'},sd.digit),h('div',{className:'sd-label'},sd.label))))]),
+    // Users with family dropdown
+    section('users','Users','('+S.users.length+')',
+      [h('button',{className:'btn btn-sm btn-primary',onClick:()=>{S.modal='user';render()}},'+ Add')],
+      ()=>S.users.map(u=>h('div',{className:'user-item',style:{flexDirection:'column',alignItems:'stretch'}},
+        h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center'}},
+          h('div',null,h('div',{style:{fontSize:'14px',fontWeight:'500'}},u.name),h('div',{style:{fontSize:'11px',color:'var(--textDim)'}},'@'+u.username+(u.phones?.length?' · Ext. '+u.phones.join(', '):''))),
+          h('div',{style:{display:'flex',alignItems:'center',gap:'8px'}},h('span',{className:'user-role '+u.role},u.role),u.username!==S.user.username?h('button',{className:'btn btn-sm btn-ghost',style:{fontSize:'10px',padding:'2px 8px'},onClick:()=>welcomeLink(u.username)},'🔗 Link'):null,u.username!==S.user.username?h('button',{className:'btn btn-sm btn-ghost',style:{fontSize:'10px',padding:'2px 8px'},onClick:()=>resetUserPw(u.username)},'Reset PW'):null,u.username!==S.user.username?h('button',{className:'btn btn-sm btn-ghost','aria-label':'Delete user '+u.username,onClick:()=>delUser(u.username)},'✕'):null)),
+        h('div',{style:{display:'flex',alignItems:'center',gap:'8px',marginTop:'6px'}},
+          h('span',{style:{fontSize:'11px',color:'var(--textDim)'}},'Family:'),
+          familyDropdown(u.family_id||'',fid=>updateUserFamily(u.username,fid)))))),
+    // Line Requests
+    section('requests','Line Requests',(()=>{const n=S.lineRequests.filter(r=>r.status==='pending').length;return n?'('+n+' new)':''})(),
+      [h('button',{className:'btn btn-sm btn-ghost',onClick:copyInviteLink},'📋 Copy Link')],
+      ()=>[S.lineRequests.length===0
+        ?h('div',{className:'empty'},'No requests yet. Share the invite link to grow the network!')
+        :h('div',null,...S.lineRequests.map(r=>{
+          const isPending=r.status==='pending';
+          const dt=r.submitted?new Date(r.submitted*1000).toLocaleDateString([],{month:'short',day:'numeric'}):' ';
+          return h('div',{style:{padding:'12px 0',borderBottom:'1px solid var(--border)'}},
+            h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'flex-start'}},
+              h('div',null,
+                h('div',{style:{fontSize:'14px',fontWeight:'500'}},r.child_name+' (parent: '+r.parent_name+')'),
+                h('div',{style:{fontSize:'11px',color:'var(--textDim)',marginTop:'2px'}},r.contact),
+                r.address?h('div',{style:{fontSize:'11px',color:'var(--textDim)',marginTop:'2px'}},r.address.replace(/\n/g,', ')):null,
+                r.connect_to_names?.length?h('div',{style:{fontSize:'11px',color:'var(--blue)',marginTop:'2px'}},'Connect to: '+r.connect_to_names.join(', ')):null,
+                r.note?h('div',{style:{fontSize:'11px',color:'var(--textDim)',marginTop:'2px',fontStyle:'italic'}},r.note):null),
+              h('div',{style:{fontSize:'10px',color:'var(--textDim)',flexShrink:0,marginLeft:'8px'}},dt)),
+            h('div',{style:{display:'flex',gap:'6px',marginTop:'8px'}},
+              isPending?h('button',{className:'btn btn-sm btn-primary',onClick:()=>{S.famwizReq=r;S.modal='famwiz';render()}},'🚀 Onboard'):null,
+              isPending?h('button',{className:'btn btn-sm btn-green',onClick:()=>markReq(r.id,'approved')},'Approve'):null,
+              isPending?h('button',{className:'btn btn-sm btn-ghost',onClick:()=>markReq(r.id,'declined')},'Decline'):null,
+              !isPending?h('span',{style:{fontSize:'11px',color:r.status==='approved'?'var(--green)':'var(--textDim)',textTransform:'capitalize'}},r.status):null,
+              h('button',{className:'btn btn-sm btn-ghost','aria-label':'Dismiss request',onClick:()=>dismissReq(r.id)},'✕')))}))]),
+    S.serverInfo?h('div',{className:'card'},
+      h('div',{className:'card-title'},'Server'),
+      h('div',{className:'info-row'},h('span',{className:'info-label'},'Uptime'),h('span',{className:'info-val'},S.serverInfo.uptime||'—')),
+      h('div',{className:'info-row'},h('span',{className:'info-label'},'Channels'),h('span',{className:'info-val'},S.serverInfo.channels||'—'))):null,
+    renderAccountSection());
+}
+
+function renderAccount(){
+  const myFamily=S.user?.family_id||'';
+  const myFamilyPhones=S.phones.filter(p=>p.family_id===myFamily);
+  const familyName=myFamilyPhones[0]?.family_name||'';
+  return h('div',{className:'page fade-in'},
+    h('div',{className:'card'},
+      h('div',{className:'card-title'},'My Account'),
+      h('div',{className:'info-row'},h('span',{className:'info-label'},'Name'),h('span',{className:'info-val'},S.user.name)),
+      h('div',{className:'info-row'},h('span',{className:'info-label'},'Username'),h('span',{className:'info-val'},S.user.username)),
+      familyName?h('div',{className:'info-row'},h('span',{className:'info-label'},'Family'),h('span',{className:'info-val'},familyName)):null,
+      h('div',{className:'info-row'},h('span',{className:'info-label'},'Phones'),h('span',{className:'info-val'},S.user.phones?.join(', ')||'All'))),
+    myFamilyPhones.length?h('div',{className:'card'},
+      h('div',{className:'card-title'},'Family Phones'),
+      ...myFamilyPhones.map(p=>h('div',{className:'info-row'},
+        h('span',{className:'info-label'},p.name+' ('+p.id+')'),
+        h('span',{className:'info-val'},p.status==='online'?'● Online':'○ Offline')))):null,
+    h('div',{className:'card'},
+      h('div',{className:'card-title'},'Calling Card'),
+      h('p',{style:{fontSize:'13px',color:'var(--textDim)',margin:'0 0 12px'}},
+        'Print a small card with your extension and contacts.'),
+      h('button',{className:'btn btn-primary',onClick:printCallingCard},'🖨 Print Calling Card')),
+    h('div',{className:'card'},h('div',{style:{fontSize:'13px',color:'var(--textDim)'}},"Curly Line phones can't call 911. In an emergency, use a cell phone.")),
+    renderAccountSection());
+}
+
+function renderAccountSection(){
+  return h('div',{className:'card'},
+    h('div',{className:'card-title'},'Change Password'),
+    h('input',{className:'input','aria-label':'Current password',type:'password',placeholder:'Current password',value:S.pwForm.current,onInput:e=>{S.pwForm.current=e.target.value}}),
+    h('input',{className:'input','aria-label':'New password',type:'password',placeholder:'New password',style:{marginTop:'8px'},value:S.pwForm.new_pw,onInput:e=>{S.pwForm.new_pw=e.target.value}}),
+    h('input',{className:'input','aria-label':'Confirm new password',type:'password',placeholder:'Confirm new password',style:{marginTop:'8px'},value:S.pwForm.confirm,onInput:e=>{S.pwForm.confirm=e.target.value}}),
+    h('div',{style:{marginTop:'12px',display:'flex',alignItems:'center',gap:'12px'}},
+      h('button',{className:'btn btn-primary',onClick:changePassword},'Update Password'),
+      S.pwMsg?h('span',{style:{fontSize:'12px',color:S.pwMsg.includes('changed')?'var(--green)':'var(--red)'}},S.pwMsg):null,
+    ),
+    h('div',{style:{marginTop:'16px',paddingTop:'16px',borderTop:'1px solid var(--border)'}},
+      h('button',{className:'btn btn-ghost',onClick:doLogout},'Sign Out'),
+    ),
+  );
+}
+
+function printCallingCard(){
+  // Build the card data from current user's connected phones
+  const myPhones=S.user?.phones||[];
+  const myName=S.user?.name||S.user?.username||'';
+  const myExt=myPhones[0]||'';
+  // Get connected phones (phones visible to this user minus their own)
+  const contacts=S.phones.filter(p=>!myPhones.includes(p.id));
+  // Remove any existing card
+  let card=document.getElementById('calling-card');
+  if(card)card.remove();
+  // Create the card
+  card=document.createElement('div');
+  card.id='calling-card';
+  card.innerHTML='<div class="cc-header"><div><div class="cc-name">'+esc(myName)+'</div><div class="cc-ext">Number '+esc(myExt)+'</div></div><div class="cc-logo">CURLY LINE</div></div>'
+    +'<div class="cc-contacts">'+contacts.map(p=>'<div class="cc-contact"><span class="cc-contact-name">'+esc(p.name)+'</span><span class="cc-contact-ext">'+esc(p.id)+'</span></div>').join('')+'</div>'
+    +'<div class="cc-footer">'+location.hostname.replace(/^app\./,'')+'</div>';
+  document.body.appendChild(card);
+  window.print();
+}
+
+function kvRow(label,val,mono){
+  return h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'8px',padding:'7px 0',borderBottom:'1px solid var(--border)'}},
+    h('span',{style:{fontSize:'11px',color:'var(--textDim)',flexShrink:0}},label),
+    h('span',{style:{display:'flex',alignItems:'center',gap:'6px',minWidth:0}},
+      h('code',{style:{fontSize:'12px',fontFamily:mono?'monospace':'inherit',wordBreak:'break-all',textAlign:'right'}},val),
+      h('button',{className:'btn btn-sm btn-ghost',style:{fontSize:'10px',padding:'2px 6px',flexShrink:0},onClick:()=>copyText(val,label)},'copy')));
+}
+
+function renderBoxes(){
+  const virtualExts=new Set((S.fwds||[]).filter(f=>f.virtual).map(f=>f.ext));
+  const boxes=S.phones.filter(p=>!p.webrtc&&!virtualExts.has(p.id));
+  const total=boxes.length;
+  const secure=boxes.filter(p=>p.provision_secure).length;
+  const legacy=boxes.filter(p=>!p.provision_secure&&p.last_provisioned).length;
+  const never=boxes.filter(p=>!p.last_provisioned).length;
+  const pct=total?Math.round(secure/total*100):0;
+  function fmtAgo(ts){if(!ts)return'';const d=Math.floor(Date.now()/1000-ts);if(d<3600)return Math.floor(d/60)+'m ago';if(d<86400)return Math.floor(d/3600)+'h ago';return Math.floor(d/86400)+'d ago'}
+  function badge(p){
+    if(p.provision_secure)return h('span',{className:'status-badge online'},'🔒 Secure');
+    if(p.last_provisioned)return h('span',{className:'status-badge',style:{background:'rgba(234,160,60,.15)',color:'var(--warm)'}},'⚠️ Legacy');
+    return h('span',{className:'status-badge offline'},'○ Not provisioned');
+  }
+  return h('div',{className:'page fade-in'},
+    h('div',{className:'card'},
+      h('div',{className:'card-title'},h('span',null,'Box Provisioning'),h('span',{style:{fontSize:'12px',color:'var(--textDim)'}},secure+' / '+total+' secure')),
+      h('div',{style:{height:'8px',borderRadius:'4px',background:'var(--border)',overflow:'hidden',margin:'2px 0 10px'}},
+        h('div',{style:{height:'100%',width:pct+'%',background:'var(--green)',transition:'width .3s'}})),
+      h('div',{style:{fontSize:'11px',color:'var(--textDim)'}},
+        (never?('⚪ '+never+' not provisioned · '):'')+(legacy?('⚠️ '+legacy+' legacy · '):'')+'🔒 '+secure+' secure'),
+      (legacy||never)
+        ?h('div',{style:{fontSize:'11px',color:'var(--textDim)',marginTop:'6px'}},'Migrate remaining boxes in person, then the legacy path can be locked.')
+        :h('div',{style:{fontSize:'11px',color:'var(--green)',marginTop:'6px'}},'✓ All boxes migrated — legacy path can be locked.')),
+    ...boxes.map(p=>h('div',{className:'phone-item',style:{flexDirection:'column',alignItems:'stretch'}},
+      h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center'}},
+        h('div',{className:'phone-left'},
+          h('div',{className:'phone-avatar'+(p.status==='online'?' online':'')},p.id),
+          h('div',null,h('div',{className:'phone-name'},p.name),
+            h('div',{className:'phone-ext',style:{fontFamily:p.mac?'monospace':'inherit'}},p.mac?('MAC '+p.mac):'no MAC set'))),
+        badge(p)),
+      h('div',{style:{display:'flex',alignItems:'center',gap:'8px',marginTop:'8px',marginLeft:'44px',flexWrap:'wrap'}},
+        h('span',{className:'status-badge '+(p.status==='online'?'online':'offline')},p.status==='online'?'● Online':'○ Offline'),
+        p.last_provisioned?h('span',{style:{fontSize:'11px',color:(Date.now()/1000-p.last_provisioned>26*3600)?'var(--orange)':'var(--textDim)'}},((Date.now()/1000-p.last_provisioned>26*3600)?'⚠️ config last pulled ':'config pulled ')+fmtAgo(p.last_provisioned)):null,
+        h('button',{className:'btn btn-sm btn-primary',style:{marginLeft:'auto'},onClick:()=>{S.modal='onboard';S.onboardPid=p.id;S.onboardMac=p.mac||'';S.onboardResult=null;render()}},p.last_provisioned?'Re-provision':'Onboard')),
+      h('div',{style:{display:'flex',alignItems:'center',gap:'8px',marginTop:'6px',marginLeft:'44px',flexWrap:'wrap'}},
+        h('span',{style:{fontSize:'11px',color:p.ip_acl?'var(--green)':'var(--textDim)'}},p.ip_acl?('📍 registration pinned to '+p.ip_acl):'📍 not IP-pinned'),
+        h('button',{className:'btn btn-sm btn-ghost',style:{fontSize:'10px',padding:'2px 8px'},onClick:()=>openForm({title:'IP pin — '+p.name+' ('+p.id+')',hint:'Only these IPs may register this box (comma-separated). Empty removes the pin. If their ISP rotates the IP, the outage email shows the new one.',fields:[{key:'ip',label:'Allowed IPs',type:'text',value:p.ip_acl||'',placeholder:'198.51.100.7'}],submit:p.ip_acl?'Update':'Pin',onSubmit:async v=>{const r=await api('/phones/'+p.id+'/ip-acl',{method:'PUT',body:JSON.stringify({ip_acl:v.ip.trim()})});if(r&&r.ok){S.modal=null;loadAll()}}})},p.ip_acl?'update':'pin')),
+      h('div',{style:{display:'flex',alignItems:'center',gap:'8px',marginTop:'6px',marginLeft:'44px',flexWrap:'wrap'}},
+        // 2026-09-05: three transports. udpalt = UDP on 35777 (777's T-Mobile/CGNAT fix); the old
+        // two-way toggle mislabeled it as UDP:5060 and one tap would have downgraded a box.
+        (()=>{const cur=p.sip_transport||'udp';const LBL={udp:'📡 transport: UDP:5060',udpalt:'📡 transport: UDP:35777 (CGNAT-safe)',tls:'🔐 transport: TLS:5091 (ISP-safe)'};
+          return h('span',{style:{fontSize:'11px',color:cur==='udp'?'var(--textDim)':'var(--green)'}},LBL[cur]||('transport: '+cur))})(),
+        ...['udp','udpalt','tls'].filter(t=>t!==(p.sip_transport||'udp')).map(to=>h('button',{className:'btn btn-sm btn-ghost',style:{fontSize:'10px',padding:'2px 8px'},onClick:()=>{
+          if(confirm('Switch '+p.name+' ('+p.id+') to '+to.toUpperCase()+'?\n\nThe box picks this up on its next hourly config pull. UDPALT (server port 35777) is the T-Mobile/CGNAT fix; TLS:5091 survives SIP-ALG ISPs. NOTE: a fresh box must ALSO be set to the matching transport in its own web UI at setup — provisioning alone will not flip a box already on UDP.'))
+            api('/phones/'+p.id+'/transport',{method:'PUT',body:JSON.stringify({sip_transport:to})}).then(r=>{if(r&&r.ok)loadAll();else alert('Could not change transport')});
+        }},'switch to '+to.toUpperCase()))))));
+}
+
+function renderModal(){
+  if(!S.modal)return null;let content;
+  if(S.modal==='phone'){let id='',name='',pw='',familyId='',phoneType='child';content=h('div',{className:'modal'},h('h2',null,'Add Phone'),h('label',null,'Extension'),h('input',{className:'input',placeholder:'333',onInput:e=>id=e.target.value}),h('label',null,'Name'),h('input',{className:'input',placeholder:'Name',onInput:e=>name=e.target.value}),h('label',null,'SIP Password'),h('input',{className:'input',placeholder:'CurlyName2026!',onInput:e=>pw=e.target.value}),h('label',null,'Family'),(()=>{const sel=h('select',{className:'input',onChange:e=>familyId=e.target.value});sel.appendChild(h('option',{value:''},'— None —'));S.families.forEach(f=>sel.appendChild(h('option',{value:f.id},f.name)));return sel})(),h('label',null,'Type'),(()=>{const sel=h('select',{className:'input',onChange:e=>phoneType=e.target.value});['child','parent','grandparent'].forEach(t=>sel.appendChild(h('option',{value:t},t)));return sel})(),h('div',{className:'modal-actions'},h('button',{className:'btn btn-ghost',onClick:()=>{S.modal=null;render()}},'Cancel'),h('button',{className:'btn btn-primary',onClick:()=>{api('/phones',{method:'POST',body:JSON.stringify({id,name,sip_password:pw,family_id:familyId,type:phoneType})}).then(r=>{if(r&&r.login){loadAll();showCreds('✅ '+name+' added — parent app login',[['Username',r.login.username,true],['Password',r.login.password,true]].concat(r.login.welcome_link?[['Welcome link (7 days, one use)',r.login.welcome_link,true]]:[]))}else if(r){S.modal=null;loadAll()}else{alert('Could not add phone — check the extension is unused.')}})}},'Add Phone')))}
+  else if(S.modal==='sd'){let d='',t='',l='';content=h('div',{className:'modal'},h('h2',null,'Add Speed Dial'),h('label',null,'Digit (0-9)'),h('input',{className:'input',placeholder:'5',maxlength:'1',onInput:e=>d=e.target.value}),h('label',null,'Target Extension'),h('input',{className:'input',placeholder:'333',onInput:e=>t=e.target.value}),h('label',null,'Label'),h('input',{className:'input',placeholder:'Name',onInput:e=>l=e.target.value}),h('div',{className:'modal-actions'},h('button',{className:'btn btn-ghost',onClick:()=>{S.modal=null;render()}},'Cancel'),h('button',{className:'btn btn-primary',onClick:()=>addSD(d,t,l)},'Add')))}
+  else if(S.modal==='user'){let u='',p='',n='',ph='';content=h('div',{className:'modal'},h('h2',null,'Add User'),h('label',null,'Username'),h('input',{className:'input',placeholder:'johndoe',onInput:e=>u=e.target.value}),h('label',null,'Password'),h('input',{className:'input',placeholder:'password',type:'password',onInput:e=>p=e.target.value}),h('label',null,'Display Name'),h('input',{className:'input',placeholder:'John Doe',onInput:e=>n=e.target.value}),h('label',null,'Phone Extensions (comma separated)'),h('input',{className:'input',placeholder:'222, 333',onInput:e=>ph=e.target.value}),h('div',{className:'modal-actions'},h('button',{className:'btn btn-ghost',onClick:()=>{S.modal=null;render()}},'Cancel'),h('button',{className:'btn btn-primary',onClick:()=>{addUser(u,p,n,'parent',ph.split(',').map(s=>s.trim()).filter(Boolean))}},'Add User')))}
+  else if(S.modal==='family'){let name='';content=h('div',{className:'modal'},h('h2',null,'Add Family'),h('label',null,'Family Name'),h('input',{className:'input',placeholder:'The Smith Family',onInput:e=>name=e.target.value}),h('div',{className:'modal-actions'},h('button',{className:'btn btn-ghost',onClick:()=>{S.modal=null;render()}},'Cancel'),h('button',{className:'btn btn-primary',onClick:()=>addFamily(name)},'Add Family')))}
+  else if(S.modal==='wl'){
+    content=h('div',{className:'modal'},h('h2',null,'Add an approved caller'),
+      h('p',{style:{fontSize:'13px',color:'var(--textDim)',margin:'0 0 4px'}},'Only people you add here can call your family line.'),
+      h('label',null,'Their name'),h('input',{className:'input','aria-label':'Their name',placeholder:'Aunt Sarah',value:S.wlForm.name,onInput:e=>{S.wlForm.name=e.target.value}}),
+      h('label',null,'Their cell number'),h('input',{className:'input','aria-label':'Their cell number',inputmode:'numeric',placeholder:'(616) 555-0123',value:S.wlForm.cell,onInput:e=>{S.wlForm.cell=e.target.value}}),
+      S.wlErr?h('div',{style:{color:'var(--red)',fontSize:'12px',marginTop:'8px'}},S.wlErr):null,
+      h('div',{className:'modal-actions'},
+        h('button',{className:'btn btn-ghost',onClick:()=>{S.modal=null;render()}},'Cancel'),
+        h('button',{className:'btn btn-primary',onClick:submitWL},'Save')));
+  }
+  else if(S.modal==='contact'){
+    content=h('div',{className:'modal'},h('h2',null,'Add a contact'),
+      h('p',{style:{fontSize:'13px',color:'var(--textDim)',margin:'0 0 4px'}},'They get a 3-digit number your kids can dial, and their cell can call your family line.'),
+      h('label',null,'Their name'),h('input',{className:'input','aria-label':'Their name',placeholder:'Aunt Sarah',value:S.ctForm.name,onInput:e=>{S.ctForm.name=e.target.value}}),
+      h('label',null,'Their cell number'),h('input',{className:'input','aria-label':'Their cell number',inputmode:'numeric',placeholder:'(616) 555-0123',value:S.ctForm.cell,onInput:e=>{S.ctForm.cell=e.target.value}}),
+      S.ctErr?h('div',{style:{color:'var(--red)',fontSize:'12px',marginTop:'8px'}},S.ctErr):null,
+      h('div',{className:'modal-actions'},
+        h('button',{className:'btn btn-ghost',onClick:()=>{S.modal=null;render()}},'Cancel'),
+        h('button',{className:'btn btn-primary',onClick:submitContact},'Save')));
+  }
+  else if(S.modal==='contact-done'){
+    const c=S.contactNew||{};
+    content=h('div',{className:'modal'},h('h2',null,'✅ '+(c.name||'Contact')+' added'),
+      h('div',{style:{textAlign:'center',margin:'14px 0'}},
+        h('div',{style:{fontSize:'12px',color:'var(--textDim)'}},'The kids can now dial'),
+        h('div',{style:{fontSize:'44px',fontWeight:'800',letterSpacing:'4px',color:'var(--warm)',margin:'4px 0'}},c.ext||'—'),
+        h('div',{style:{fontSize:'12px',color:'var(--textDim)'}},'to ring '+(c.name||'them')+' — worth adding to the dial card by the phone.'),
+        (c.inbound_exts||[]).length?h('div',{style:{fontSize:'12px',color:'var(--textDim)',marginTop:'8px'}},(c.name||'They')+' can also call the family line from '+(c.cell||'their cell')+'.'):null),
+      h('div',{className:'modal-actions'},
+        h('button',{className:'btn btn-primary',onClick:()=>{S.modal=null;S.contactNew=null;render()}},'Done')));
+  }
+  else if(S.modal==='fwd'){
+    let ext='',name='',cell='',familyId='';const callers=new Set(),inbound=new Set();
+    const virtualExts=new Set((S.fwds||[]).filter(f=>f.virtual).map(f=>f.ext));
+    const realPhones=S.phones.filter(p=>!virtualExts.has(p.id));
+    const checkRow=(p,set)=>{const cb=h('input',{type:'checkbox',onChange:e=>{e.target.checked?set.add(p.id):set.delete(p.id)}});
+      return h('label',{style:{display:'flex',alignItems:'center',gap:'8px',padding:'4px 0',fontSize:'13px'}},cb,p.id+' — '+p.name)};
+    content=h('div',{className:'modal'},h('h2',null,'Add Cell Contact'),
+      h('p',{style:{fontSize:'12px',color:'var(--textDim)',margin:'0 0 8px'}},'Creates a 3-digit extension that rings a real cell phone through the family line.'),
+      h('label',null,'Extension (3 digits)'),h('input',{className:'input',placeholder:'557',onInput:e=>ext=e.target.value}),
+      h('label',null,'Name'),h('input',{className:'input',placeholder:'Aunt Sarah Cell',onInput:e=>name=e.target.value}),
+      h('label',null,'Cell number'),h('input',{className:'input',placeholder:'(616) 555-0123',onInput:e=>cell=e.target.value}),
+      h('label',null,'Family (for self-service grouping)'),
+      (()=>{const sel=h('select',{className:'input',onChange:e=>familyId=e.target.value});sel.appendChild(h('option',{value:''},'— None —'));(S.families||[]).forEach(f=>sel.appendChild(h('option',{value:f.id},f.name)));return sel})(),
+      h('label',null,'Who can dial it'),
+      h('div',{style:{maxHeight:'120px',overflowY:'auto',border:'1px solid var(--border)',borderRadius:'8px',padding:'4px 10px',marginBottom:'8px'}},...realPhones.map(p=>checkRow(p,callers))),
+      h('label',null,'Their cell may call in, to reach (optional)'),
+      h('div',{style:{maxHeight:'120px',overflowY:'auto',border:'1px solid var(--border)',borderRadius:'8px',padding:'4px 10px'}},...realPhones.filter(p=>!p.webrtc).map(p=>checkRow(p,inbound))),
+      h('div',{className:'modal-actions'},
+        h('button',{className:'btn btn-ghost',onClick:()=>{S.modal=null;render()}},'Cancel'),
+        h('button',{className:'btn btn-primary',onClick:()=>{
+          api('/pstn/forwards',{method:'POST',body:JSON.stringify({ext:ext.trim(),name,cell,family_id:familyId,callers:[...callers],inbound_exts:[...inbound]})})
+            .then(r=>{if(r&&r.ok){S.modal=null;loadAll()}else alert('Could not add — check the extension is 3 unused digits, the number is 10 digits, and at least one caller is picked.')})
+        }},'Add Contact')));
+  }
+  else if(S.modal==='onboard'){
+    const pid=S.onboardPid;const p=S.phones.find(x=>x.id===pid)||{};let mac=S.onboardMac||'';
+    if(S.onboardResult){
+      const r=S.onboardResult;
+      content=h('div',{className:'modal'},
+        h('h2',null,'✅ '+r.name+' ready'),
+        h('p',{style:{fontSize:'12px',color:'var(--textDim)',margin:'0 0 10px'}},'Enter these on the box’s web page (http://<box-IP>), then Save & Reboot. The box admin login becomes the new device pw after it provisions.'),
+        kvRow('Config Server Path',r.config_server_path,true),
+        kvRow('Upgrade Via','HTTPS',false),
+        kvRow('Box login (now)',r.current_box_login,true),
+        kvRow('New SIP password',r.sip_password,true),
+        kvRow('New device admin pw',r.admin_pw,true),
+        h('div',{className:'modal-actions'},h('button',{className:'btn btn-primary',onClick:()=>{S.modal=null;S.onboardResult=null;loadAll()}},'Done')));
+    }else{
+      content=h('div',{className:'modal'},
+        h('h2',null,'Onboard '+(p.name||('Ext '+pid))),
+        h('p',{style:{fontSize:'12px',color:'var(--textDim)',margin:'0 0 8px'}},'Sets the MAC, generates strong secrets, reloads the PBX, and shows the exact settings to enter on the box. An off-box backup runs automatically.'),
+        h('label',null,'Box MAC address'),
+        h('input',{className:'input',placeholder:'00:0b:82:xx:xx:xx',value:mac,onInput:e=>mac=e.target.value}),
+        h('div',{className:'modal-actions'},
+          h('button',{className:'btn btn-ghost',onClick:()=>{S.modal=null;render()}},'Cancel'),
+          h('button',{className:'btn btn-primary',onClick:()=>{if(!mac.trim()){alert('Enter the box MAC address');return}api('/phones/'+pid+'/onboard',{method:'POST',body:JSON.stringify({mac:mac.trim()})}).then(r=>{if(r&&r.ok){S.onboardResult=r;render()}else{alert('Onboard failed')}})}},'Generate & Provision')));
+    }
+  }
+  else if(S.modal==='famwiz'){
+    const r=S.famwizReq||{};
+    let famName=r.parent_name?('The '+r.parent_name.trim().split(' ').slice(-1)[0]+' Family'):'';
+    let kidName=r.child_name||'',kidExt='';
+    const cellNames=['','',''],cellNums=['','',''];
+    const connect=new Set((r.connect_to||[]).filter(Boolean));
+    const realPhones=S.phones.filter(p=>!p.webrtc&&!p.virtual);
+    content=h('div',{className:'modal'},h('h2',null,'Onboard a new family'),
+      h('p',{style:{fontSize:'12px',color:'var(--textDim)',margin:'0 0 8px'}},'One shot: family + kid line + parent app login + cell contacts (dial out & call in) + pending friend requests. Provision the box afterwards from the Boxes tab.'),
+      h('label',null,'Family name'),h('input',{className:'input',value:famName,placeholder:'The Smith Family',onInput:e=>famName=e.target.value}),
+      h('label',null,'Kid line name'),h('input',{className:'input',value:kidName,placeholder:'Smith Kids',onInput:e=>kidName=e.target.value}),
+      h('label',null,'Extension — leave blank for the next free block'),h('input',{className:'input',placeholder:'auto',onInput:e=>kidExt=e.target.value}),
+      h('label',null,'Parent cells (kid can dial them; they can call in)'),
+      ...[0,1,2].map(i=>h('div',{style:{display:'flex',gap:'6px',marginBottom:'6px'}},
+        h('input',{className:'input',style:{flex:'1',margin:'0'},placeholder:i===0?'Mom':i===1?'Dad':'(name)',onInput:e=>cellNames[i]=e.target.value}),
+        h('input',{className:'input',style:{flex:'1.4',margin:'0'},placeholder:'(616) 555-012'+i,onInput:e=>cellNums[i]=e.target.value}))),
+      h('label',null,'Friend requests (pending until the other family approves)'),
+      h('div',{style:{maxHeight:'120px',overflowY:'auto',border:'1px solid var(--border)',borderRadius:'8px',padding:'4px 10px'}},
+        ...realPhones.map(p=>{const cb=h('input',{type:'checkbox',onChange:e=>{e.target.checked?connect.add(p.id):connect.delete(p.id)}});if(connect.has(p.id))cb.checked=true;
+          return h('label',{style:{display:'flex',alignItems:'center',gap:'8px',padding:'4px 0',fontSize:'13px'}},cb,p.id+' — '+p.name)})),
+      h('div',{className:'modal-actions'},
+        h('button',{className:'btn btn-ghost',onClick:()=>{S.modal=null;S.famwizReq=null;render()}},'Cancel'),
+        h('button',{className:'btn btn-primary',onClick:()=>{
+          const cells=[0,1,2].filter(i=>cellNums[i].trim()).map(i=>({name:cellNames[i].trim()||'Cell',cell:cellNums[i].trim()}));
+          api('/onboard-family',{method:'POST',body:JSON.stringify({family_name:famName,kid_name:kidName,kid_ext:kidExt.trim(),cells,connect_to:[...connect],request_id:r.id||''})})
+            .then(res=>{if(res&&res.ok){S.famwizReq=null;loadAll();
+              const rows=[['Kid extension',res.kid_ext,true]];
+              if(res.login){rows.push(['App login',res.login.username,true],['App password',res.login.password,true]);if(res.login.welcome_link)rows.push(['Welcome link (7 days, one use)',res.login.welcome_link,true])}
+              res.cells.forEach(c=>rows.push([c.name+' · '+c.cell,'Ext '+c.ext,false]));
+              if(res.pending_connections.length)rows.push(['Pending friend requests',res.pending_connections.join(', '),false]);
+              showCreds('✅ '+famName+' onboarded',rows)}
+            else alert('Onboarding failed — family may already exist, or the extension block is taken.')})
+        }},'Onboard')));
+  }
+  else if(S.modal==='form'&&S.form){
+    const f=S.form;
+    const field=x=>{
+      if(x.type==='select'){const sel=h('select',{className:'input','aria-label':x.label,onChange:e=>{S.formVals[x.key]=e.target.value}});(x.options||[]).forEach(o=>{const op=h('option',{value:o[0]},o[1]);if(String(o[0])===String(S.formVals[x.key]))op.selected=true;sel.appendChild(op)});return sel}
+      if(x.type==='textarea'){return h('textarea',{className:'input','aria-label':x.label,placeholder:x.placeholder||'',rows:'3',onInput:e=>{S.formVals[x.key]=e.target.value}},S.formVals[x.key]||'')}
+      return h('input',{className:'input','aria-label':x.label,type:'text',placeholder:x.placeholder||'',value:S.formVals[x.key]||'',onInput:e=>{S.formVals[x.key]=e.target.value},onKeydown:e=>{if(e.key==='Enter')f.onSubmit(S.formVals)}});
+    };
+    content=h('div',{className:'modal'},h('h2',null,f.title),
+      f.hint?h('p',{style:{fontSize:'12px',color:'var(--textDim)',margin:'0 0 4px'}},f.hint):null,
+      ...(f.fields||[]).flatMap(x=>[h('label',null,x.label),field(x)]),
+      h('div',{className:'modal-actions'},
+        h('button',{className:'btn btn-ghost',onClick:()=>{S.modal=null;S.form=null;render()}},'Cancel'),
+        h('button',{className:'btn btn-primary',onClick:()=>f.onSubmit(S.formVals)},f.submit||'Save')));
+  }
+  else if(S.modal==='creds'&&S.credsModal){
+    content=h('div',{className:'modal'},
+      h('h2',null,S.credsModal.title),
+      h('p',{style:{fontSize:'12px',color:'var(--textDim)',margin:'0 0 10px'}},'Shown once here. Copy what you need, then share it securely.'),
+      ...S.credsModal.rows.map(row=>kvRow(row[0],row[1],row[2])),
+      h('div',{className:'modal-actions'},h('button',{className:'btn btn-primary',onClick:()=>{S.modal=null;S.credsModal=null;render()}},'Done')));
+  }
+  content.setAttribute('role','dialog');content.setAttribute('aria-modal','true');
+  // Focus the first field so keyboard/screen-reader users land inside the dialog.
+  setTimeout(()=>{const f=content.querySelector('input,select,button.btn-primary');if(f)f.focus()},0);
+  return h('div',{className:'modal-overlay',onClick:e=>{if(e.target.classList.contains('modal-overlay')){S.modal=null;render()}}},content);
+}
+
+function renderFamilyLine(){
+  const wl=S.pstnWL||{whitelist:[],did:'',inbound_enabled:false,family_exts:[]};
+  const d=wl.did.replace(/\D/g,'').slice(-10);
+  const pretty=d?('('+d.slice(0,3)+') '+d.slice(3,6)+'-'+d.slice(6)):'—';
+  const exts=(wl.family_exts||[]).map(e=>S.phones.find(p=>p.id===e)).filter(Boolean);
+  return h('div',{className:'page'},
+    h('div',{className:'card'},
+      h('div',{className:'card-title'},h('span',null,'📞 Family Line'),
+        wl.inbound_enabled?h('span',{style:{fontSize:'11px',color:'var(--green)'}},'● Live'):h('span',{style:{fontSize:'11px',color:'var(--orange)'}},'○ Not active yet')),
+      h('div',{style:{fontSize:'24px',fontWeight:'600',letterSpacing:'1px',margin:'8px 0'}},pretty),
+      h('div',{style:{fontSize:'12px',color:'var(--textDim)',marginBottom:'10px'}},
+        'Your family\'s own phone number. Tap “Add to contacts” below and calling the kids becomes one tap.'),
+      h('div',{style:{fontSize:'12px',color:'var(--orange)',border:'1px solid var(--orange)',borderRadius:'8px',padding:'8px 12px',marginBottom:'10px'}},
+        '⚠️ 911 is disabled on Curly Line phones — dialing it plays a reminder, not an emergency call. In an emergency, use a cell phone.'),
+      ...exts.map(p=>h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'6px 0',borderTop:'1px solid var(--border)'}},
+        h('div',null,h('span',{style:{fontWeight:'500'}},p.name),h('span',{style:{fontSize:'11px',color:'var(--textDim)',marginLeft:'6px'}},'Number '+p.id)),
+        h('div',{style:{display:'flex',gap:'6px'}},
+          h('button',{className:'btn btn-sm btn-primary',onClick:()=>downloadVCard(p.name,p.id,d)},'📇 Add to contacts'),
+          h('button',{className:'btn btn-sm btn-ghost',onClick:()=>copyText('+1'+d+','+p.id,'Contact number for '+p.name+' (paste into a new contact)')},'Copy #'))))),
+    (S.user?.role!=='admin')?h('div',{className:'card'},
+      h('div',{className:'card-title'},h('span',null,'📇 People we can call'),
+        h('button',{className:'btn btn-sm btn-primary',onClick:()=>{S.ctForm={name:'',cell:''};S.ctErr='';S.modal='contact';render()}},'+ Add')),
+      h('div',{style:{fontSize:'12px',color:'var(--textDim)',marginBottom:'10px'}},
+        'Each person gets a 3-digit number the kids can dial — and they can call in, too.'),
+      (S.contacts||[]).length?h('div',null,...(S.contacts||[]).map(c=>h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'8px 0',borderTop:'1px solid var(--border)'}},
+        h('div',{style:{display:'flex',alignItems:'center',gap:'10px'}},
+          h('div',{style:{fontSize:'18px',fontWeight:'700',color:'var(--warm)',minWidth:'44px',letterSpacing:'1px'}},c.ext),
+          h('div',null,h('div',{style:{fontSize:'14px',fontWeight:'500'}},c.name),
+            h('div',{style:{fontSize:'11px',color:'var(--textDim)'}},c.cell+((c.inbound_exts||[]).length?' · can call in':((c.inbound_other||[]).length?' · can call '+(c.inbound_other||[]).map(x=>phoneName(x)).join(', '):' · dial-out only'))))),
+        h('button',{className:'btn btn-sm btn-ghost','aria-label':'Remove contact '+c.name,onClick:()=>delContact(c)},'✕'))))
+        :h('div',{className:'empty'},'No contacts yet — add your own cell first, so the kids can always dial you.')):null,
+    h('div',{className:'card'},
+      h('div',{className:'card-title'},h('span',null,'Approved callers'),
+        (S.user?.role==='admin')?h('button',{className:'btn btn-sm btn-primary',onClick:()=>{S.wlForm={name:'',cell:''};S.wlErr='';S.modal='wl';render()}},'+ Add'):null),
+      h('div',{style:{fontSize:'12px',color:'var(--textDim)',marginBottom:'10px'}},
+        S.user?.role==='admin'?'Only people you approve can call in (all families shown). Quiet hours still apply.'
+          :'Others who can call in (approved elsewhere). Your own contacts above can always call in. Quiet hours still apply.'),
+      (()=>{
+        // A cell managed as a family contact is shown (and removed) on the card above —
+        // listing it here too would give it two delete buttons with different meanings.
+        const mine=new Set((S.contacts||[]).map(c=>String(c.cell).replace(/\D/g,'').slice(-10)));
+        const rows=(S.user?.role==='admin')?wl.whitelist:wl.whitelist.filter(w=>!mine.has(String(w.cell).replace(/\D/g,'').slice(-10)));
+        return rows.length?h('div',null,...rows.map(w=>h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'8px 0',borderTop:'1px solid var(--border)'}},
+        h('div',null,h('div',{style:{fontSize:'14px',fontWeight:'500'}},w.name),
+          h('div',{style:{fontSize:'11px',color:'var(--textDim)'}},w.cell+(S.user?.role==='admin'?' · '+(w.family_id||'?'):'')+' → can reach '+(String(w.allowed_exts||'').split(',').filter(Boolean).map(x=>phoneName(x.trim())).join(', ')||'—'))),
+        h('button',{className:'btn btn-sm btn-ghost','aria-label':'Remove approved caller '+w.name,onClick:()=>delWL(w)},'✕'))))
+        :h('div',{className:'empty'},(S.user?.role==='admin')?'No approved callers yet.':'Nobody else — everyone who can call in is in your contacts above.')})()),
+    S.user?.role==='admin'?h('div',{className:'card'},
+      h('div',{className:'card-title'},h('span',null,'📱 Cell Contacts (dial-out extensions)'),
+        h('button',{className:'btn btn-sm btn-primary',onClick:()=>{S.modal='fwd';render()}},'+ Add')),
+      h('div',{style:{fontSize:'12px',color:'var(--textDim)',marginBottom:'10px'}},
+        'A 3-digit number the kids can dial to ring a real cell phone.'),
+      (S.fwds||[]).length?h('div',null,...(S.fwds||[]).filter(f=>f.virtual).map(f=>h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'8px 0',borderTop:'1px solid var(--border)'}},
+        h('div',null,
+          h('div',{style:{fontSize:'14px',fontWeight:'500'}},f.ext+' · '+f.name),
+          h('div',{style:{fontSize:'11px',color:'var(--textDim)'}},f.cell+' · callable by '+(f.callers.map(x=>phoneName(x)).join(', ')||'nobody')+(f.inbound_exts?' · calls in to '+String(f.inbound_exts).split(',').filter(Boolean).map(x=>phoneName(x.trim())).join(', '):''))),
+        h('button',{className:'btn btn-sm btn-ghost',onClick:()=>{if(confirm('Delete extension '+f.ext+' ('+f.name+')? Kids will no longer be able to dial it.'))api('/pstn/forwards/'+f.ext,{method:'DELETE'}).then(loadAll)}},'✕'))))
+      :h('div',{className:'empty'},'No cell contacts yet.')):null);
+}
+
+function statusSig(){
+  // A fingerprint of everything the 15s poll can change on screen. If it's unchanged after
+  // a poll, we skip the render entirely (no DOM teardown, no scroll jump, no SR disruption).
+  const ph=(S.phones||[]).map(p=>p.id+':'+p.status+':'+(p.snoozed?1:0)+':'+(p.snooze_label||'')).join('|');
+  return ph+'||stale='+(S.statusStale?1:0)+';out='+(S.outbound?1:0)+';trunk='+(S.trunkOk===false?0:1);
+}
+function render(){
+  const root=document.getElementById('app');root.innerHTML='';
+  if(!S.token||!S.user){root.appendChild(renderLogin());return}
+  if(S.loading){root.appendChild(h('div',{className:'loading-wrap'},h('div',{className:'spinner','aria-label':'Loading'}),h('div',{className:'loading-text'},'Loading your family line…')));return}
+  root.appendChild(h('div',{className:'header'},h('h1',null,'📞 Curly Line'),h('div',null,
+    (S.webrtcConfig?.webrtc&&S.sipRegistered)?h('span',{style:{fontSize:'10px',color:'var(--green)',marginRight:'8px'}},'📞 Web calling'):(S.webrtcConfig?.webrtc&&S.sipReconnecting)?h('span',{style:{fontSize:'10px',color:'var(--orange)',marginRight:'8px'}},'↻ Reconnecting'):(S.webrtcConfig?.webrtc)?h('span',{style:{fontSize:'10px',color:'var(--orange)',marginRight:'8px'}},'○ Web calling offline'):null,
+    h('span',{className:'header-user'},S.user.name),
+  )));
+  const pages={home:renderHome,connections:renderConnections,calls:renderCalls,quiet:renderQuiet,line:renderFamilyLine,boxes:renderBoxes,settings:renderSettings};
+  root.appendChild((pages[S.tab]||renderHome)());
+  root.appendChild(renderTabBar());
+  const modal=renderModal();if(modal)root.appendChild(modal);
+  renderCallOverlay();
+}
+
+// Escape closes any open modal (a11y: keyboard users + a quick out for the non-technical).
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.modal){S.modal=null;S.onboardResult=null;S.credsModal=null;S.famwizReq=null;S.form=null;render()}});
+
+async function init(){
+  render(); // paint the login screen or loading spinner immediately, before any network wait
+  if(S.token){const me=await api('/me');if(me){if(me.role!=='admin'){location.href='/';return}S.user=me;await loadAll();initSIP()}else{S.token='';localStorage.removeItem('cl_token')}}
+  S.loading=false;
+  render();
+  setInterval(async()=>{
+    if(!S.token||!S.user||S.modal||document.hidden)return;   // skip when tab is backgrounded — saves the box a status fork
+    const before=statusSig();
+    const st=await api('/status');
+    if(st){
+      S.statusStale=false;S.outbound=st.outbound;S.inbound=st.inbound;S.trunkOk=st.trunk_ok;S.trunk=st.trunk;
+      st.phones.forEach(np=>{const ex=S.phones.find(x=>x.id===np.id);if(ex)Object.assign(ex,np);else S.phones.push(np)});
+    }else{S.statusStale=true}
+    // Only rebuild the DOM when something VISIBLE actually changed. Boxes stay online for
+    // hours, so this means the 15s poll almost never tears down the tree — which was wiping
+    // scroll position and yanking the page out from under a screen reader every 15s.
+    if(statusSig()===before)return;
+    const ae=document.activeElement;
+    if(ae&&/^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName))return;   // don't wipe active typing
+    const y=window.scrollY;
+    render();
+    window.scrollTo(0,y);   // an involuntary refresh must not jump the page to the top
+  },15000);
+}
+init();
+</script>
+</body>
+</html>

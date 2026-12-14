@@ -1,0 +1,7 @@
+/var/log/curlyline-atas.log {
+  weekly
+  rotate 8
+  compress
+  missingok
+  notifempty
+}

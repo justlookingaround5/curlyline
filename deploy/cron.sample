@@ -1,0 +1,12 @@
+# Copy to /etc/cron.d/curlyline and set your domain.
+CURLYLINE_DOMAIN=example.com
+# Unban your families' home IPs if fail2ban catches them after an ISP address change.
+*/5 * * * * root /opt/curlyline/scripts/auto-recover.py >/dev/null 2>&1
+# Email an alert when a box has been offline for over an hour, or the trunk is down.
+*/15 * * * * root /opt/curlyline/scripts/monitor.py >/dev/null 2>&1
+# Ask every box to re-pull its configuration once a day.
+7 7 * * * root python3 /opt/curlyline/scripts/hourly-resync.py >> /var/log/curlyline-monitor.log 2>&1
+# Warn before a TLS certificate expires.
+0 8 * * * root python3 /opt/curlyline/scripts/cert-check.py >> /var/log/curlyline-monitor.log 2>&1
+# Monthly backup of the database and configuration.
+30 3 1 * * root python3 /opt/curlyline/scripts/backup.py >> /var/log/curlyline-backup.log 2>&1
