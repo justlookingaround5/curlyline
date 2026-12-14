@@ -1,0 +1,22 @@
+# Copy to /etc/fail2ban/jail.local (or merge with yours).
+# Add the home IP addresses of your families to ignoreip if they are stable.
+[DEFAULT]
+ignoreip = 127.0.0.1/8 ::1
+
+[asterisk]
+enabled = true
+filter = asterisk
+logpath = /var/log/asterisk/messages.log
+backend = auto
+banaction = iptables-allports
+maxretry = 10
+findtime = 600
+bantime = 3600
+
+[recidive]
+enabled = true
+filter = recidive
+logpath = /var/log/fail2ban.log
+bantime = 604800
+findtime = 604800
+maxretry = 3

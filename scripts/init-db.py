@@ -28,7 +28,7 @@ def main():
     db.execute("INSERT INTO families (id, name, created_at) VALUES ('home', ?, ?)",
                (family_name, int(time.time())))
     db.execute("INSERT INTO users (username, password_hash, role, name, admin, family_id) "
-               "VALUES ('admin', ?, 'parent', 'Admin', 1, 'home')", (clcore.hp(password),))
+               "VALUES ('admin', ?, 'admin', 'Admin', 1, 'home')", (clcore.hp(password),))
     db.execute("INSERT INTO pstn_config (id, enabled) VALUES (1, 0)")
     db.commit()
     db.close()

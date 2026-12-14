@@ -6,7 +6,7 @@ This is the code behind one family's working system, published as a **reference 
 
 **No help is offered.** There is no support, no issue tracker, and no promise that questions, pull requests or emails will be answered. Take it, fork it, and make it yours.
 
-The code runs one real system every day, but the setup guide has not been tested on an empty server from start to finish. Expect gaps: Asterisk settings beyond the two generated files and the fail2ban jail are not included. Expect to read code, and expect to adapt it.
+The code runs one real system every day. Expect to read code, and expect to adapt it. What has and has not been tested is listed in [docs/TESTING.md](docs/TESTING.md).
 
 ## Read this first
 
@@ -59,7 +59,18 @@ The app owns Asterisk's `pjsip.conf` and `extensions.conf`. Every change in the 
 
 ## Getting started
 
-1. [Build guide](docs/BUILD-GUIDE.md): set up the server.
+On a fresh Ubuntu 24.04 server with your domain pointed at it:
+
+```
+git clone https://github.com/justlookingaround5/curlyline.git && cd curlyline
+sudo ./install.sh --domain example.com
+```
+
+The installer prints your first login and runs a health check. Run `sudo scripts/doctor.sh` at any time to repeat the check.
+
+Working with an AI coding agent? Point it at [AGENTS.md](AGENTS.md).
+
+1. [Build guide](docs/BUILD-GUIDE.md): what the installer does, step by step, and how to do it by hand.
 2. [Box setup](docs/BOX-SETUP.md): prepare an adapter box and get its first call working.
 3. [Handsets and home networks](docs/HANDSETS-AND-NETWORKS.md): which phones work, and which internet providers cause trouble.
 
@@ -78,6 +89,7 @@ After an intended change to the generated configuration, refresh the snapshots w
 - Scripts assume the install lives at `/opt/curlyline`.
 - The box configuration template has been bench-tested on specific firmware versions noted in `clprovision.py`. Grandstream setting numbers differ between hardware generations; verify on a spare box before trusting a change.
 - Grandstream firmware and configuration templates are not included. Get them from Grandstream.
+- Each server is an island. Phones on two separately run servers cannot call each other.
 
 ## License
 

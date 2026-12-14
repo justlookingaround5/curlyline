@@ -1,6 +1,6 @@
 """CurlyLine generator + core tests.
 
-Run on the droplet (deps installed there):
+Run on the server (dependencies are installed there):
     cd /opt/curlyline && python3 -m unittest discover -s tests -v
 Refresh the golden files after an INTENDED generator change:
     cd /opt/curlyline && UPDATE_GOLDEN=1 python3 -m unittest discover -s tests
@@ -24,6 +24,10 @@ TMP = Path(tempfile.mkdtemp(prefix="curlyline-test-"))
 os.environ["CURLYLINE_DATA_DIR"] = str(TMP / "data")
 os.environ["CURLYLINE_ASTERISK_DIR"] = str(TMP / "asterisk")
 os.environ["CURLYLINE_CDR_FILE"] = str(TMP / "Master.csv")
+# Pin the deployment identity so the snapshots match on a configured server too.
+os.environ["CURLYLINE_PUBLIC_IP"] = "203.0.113.10"
+os.environ["CURLYLINE_DOMAIN"] = "example.com"
+os.environ.pop("CURLYLINE_APP_URL", None)
 sys.path.insert(0, str(APP))
 
 FAR = 4102444800  # 2100-01-01: "snoozed forever"

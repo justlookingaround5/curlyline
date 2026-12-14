@@ -1,6 +1,8 @@
 # Build guide: the server
 
-This sets up one server that runs the phone system and the web app. Plan on an evening. You need to be comfortable with a Linux command line.
+This sets up one server that runs the phone system and the web app. You need to be comfortable with a Linux command line.
+
+**Short version:** do step 1 (DNS), then run `sudo ./install.sh --domain example.com` from the repo folder. It performs steps 2 to 7 and finishes with a health check. The rest of this page explains each step so you can do it by hand or fix it when something differs on your server.
 
 ## What you need
 
@@ -26,7 +28,23 @@ Keep `provision` as its own hostname. If you ever move servers, you repoint that
 ```
 apt update
 apt install asterisk nginx certbot python3-certbot-nginx fail2ban sqlite3 python3 python3-pip rsyslog
-pip3 install -r requirements.txt --break-system-packages
+apt install python3-bcrypt
+pip3 install --break-system-packages --ignore-installed fastapi==0.129.0 pydantic==2.12.5 uvicorn==0.40.0
+```
+
+`--ignore-installed` is needed because Ubuntu ships an older `typing_extensions` that pip cannot replace in place.
+
+Ubuntu's Asterisk also loads an old SIP driver that takes UDP port 5060 away from the one this project uses. Turn it off by adding these two lines directly under `[modules]` in `/etc/asterisk/modules.conf`, then restart Asterisk:
+
+```
+noload => chan_sip.so
+noload => chan_iax2.so
+```
+
+Add the Grandstream resync definition if your `/etc/asterisk/pjsip_notify.conf` lacks it:
+
+```
+cat deploy/pjsip_notify-grandstream.conf >> /etc/asterisk/pjsip_notify.conf
 ```
 
 ## 3. Firewall
@@ -45,7 +63,7 @@ ufw enable
 
 Firewall rules are not part of the backup. Write them down.
 
-Use key-only SSH. SIP servers attract constant password guessing, so enable fail2ban's `asterisk` jail. `scripts/auto-recover.py` unbans the addresses your own boxes register from, which matters when a family's ISP changes their address and the box's first attempts fail.
+Use key-only SSH. SIP servers attract constant password guessing, so enable fail2ban's `asterisk` jail (`cp deploy/fail2ban-jail.sample /etc/fail2ban/jail.local`). `scripts/auto-recover.py` unbans the addresses your own boxes register from, which matters when a family's ISP changes their address and the box's first attempts fail.
 
 ## 4. Install the app
 
@@ -60,7 +78,7 @@ chown -R asterisk:asterisk /opt/curlyline
 The app runs as the `asterisk` user because it writes Asterisk's configuration files. Make those writable:
 
 ```
-chown asterisk:asterisk /etc/asterisk/pjsip.conf /etc/asterisk/extensions.conf
+chown -R asterisk:asterisk /etc/asterisk
 ```
 
 Create the database and the first admin login. The password is printed once.
@@ -98,7 +116,7 @@ cp /etc/letsencrypt/live/example.com/{fullchain,privkey}.pem /etc/asterisk/keys/
 chown -R asterisk:asterisk /etc/asterisk/keys
 ```
 
-Repeat that copy after each renewal (a certbot deploy hook is the usual way). `scripts/cert-check.py` warns you if the copy goes stale.
+Repeat that copy after each renewal. `deploy/certbot-deploy-hook.sh` does it; put it in `/etc/letsencrypt/renewal-hooks/deploy/` with your domain filled in. `scripts/cert-check.py` warns you if the copy goes stale.
 
 ## 6. Start it
 
@@ -108,7 +126,9 @@ systemctl daemon-reload
 systemctl enable --now asterisk curlyline-admin
 ```
 
-Open `https://app.example.com`, sign in as `admin`, and change the password.
+Open `https://app.example.com`, sign in as `admin`, and change the password. The phone configuration is generated when you add your first phone; until then Asterisk runs its stock configuration.
+
+Run `scripts/doctor.sh` to check the result.
 
 In the admin app's box settings, change the fallback box password before you set up your first box.
 
