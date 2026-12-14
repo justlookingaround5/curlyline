@@ -488,7 +488,15 @@ def _guarded_reload(kind, path, reload_cmd, count_fn, last_good):
                            "apply will try again. Check `journalctl -u curlyline-admin` and the generator.")
     return False
 
-def apply_config(db):
+def _live_has_endpoints():
+    try:
+        return bool(re.search(r"^type=endpoint", PJSIP_CONF.read_text(), re.M))
+    except Exception:
+        return True   # unreadable: assume a live fleet and stay cautious
+
+def apply_config(db, allow_empty=False):
+    # allow_empty is for first-time setup only (install.sh): it lets a server with no phones
+    # yet replace Asterisk's stock sample files. It is ignored once the live file has endpoints.
     # Serialize regen+reload across request threads AND the background checker so two
     # writers can't interleave and truncate a live config (blast radius = all families).
     # Skip the Asterisk reload entirely when nothing actually changed (a snooze toggle that
@@ -502,7 +510,7 @@ def apply_config(db):
             return
         # Safety floor: never install a near-empty pjsip.conf. If a DB read ever returns empty
         # mid-regen, writing TRANSPORT_HEADER-only + reloading would DE-REGISTER the whole fleet.
-        if "type=endpoint" not in new_pjsip:
+        if "type=endpoint" not in new_pjsip and not (allow_empty and not _live_has_endpoints()):
             print("apply_config ABORT: generated pjsip.conf has no endpoints — refusing to de-register the fleet", flush=True)
             return
         # Reload ONLY the subsystem whose file actually changed (snooze/quiet/connection edits

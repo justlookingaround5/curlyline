@@ -38,7 +38,7 @@ Things only the person can do: buy the domain, server, box and trunk; change DNS
 | Symptom | Likely cause |
 |---|---|
 | `SIP UDP listener (5060)` fails | The old `chan_sip` driver is loaded. `noload => chan_sip.so` must be directly under `[modules]` in `/etc/asterisk/modules.conf`; restart Asterisk. |
-| `dial plan loaded` fails on a new install | No phone has been added yet. Add one in the admin app. |
+| `dial plan loaded` fails on a new install | Asterisk still has its sample files. Run the `apply_config(db, allow_empty=True)` command from `docs/BUILD-GUIDE.md` step 6 and restart Asterisk. |
 | `SIP TLS listener (5091)` fails | `/etc/asterisk/keys/fullchain.pem` or `privkey.pem` is missing or not readable by the `asterisk` user. |
 | certbot fails | A DNS record is missing or has not propagated, or port 80 is blocked. |
 | Admin app returns `Forbidden` for the admin | The user's `role` column must be `admin`. |

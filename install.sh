@@ -93,8 +93,11 @@ cp "$APP/deploy/curlyline-admin.service" /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable -q asterisk curlyline-admin fail2ban
 systemctl restart asterisk curlyline-admin fail2ban
-# The phone configuration is generated the first time you add a phone in the admin app.
 for i in 1 2 3 4 5 6 7 8 9 10; do curl -fsS -o /dev/null http://127.0.0.1:8080/ 2>/dev/null && break; sleep 2; done
+# Replace Asterisk's stock sample configuration with this project's (empty until you add a phone).
+sudo -u asterisk env $(cat "$APP/config.env" | xargs) sh -c "cd $APP && python3 -c 'import server; db=server.get_db(); server.apply_config(db, allow_empty=True)'"
+systemctl restart asterisk
+for i in 1 2 3 4 5 6 7 8 9 10; do asterisk -rx "core show version" >/dev/null 2>&1 && break; sleep 2; done
 
 say "Web server"
 cp "$APP/deploy/nginx-proxy-snippet.conf" /etc/nginx/snippets/curlyline-proxy.conf

@@ -126,7 +126,13 @@ systemctl daemon-reload
 systemctl enable --now asterisk curlyline-admin
 ```
 
-Open `https://app.example.com`, sign in as `admin`, and change the password. The phone configuration is generated when you add your first phone; until then Asterisk runs its stock configuration.
+Open `https://app.example.com`, sign in as `admin`, and change the password. If you are installing by hand, replace Asterisk's sample configuration with this project's now:
+
+```
+set -a; . ./config.env; set +a
+sudo -E -u asterisk python3 -c "import server; db=server.get_db(); server.apply_config(db, allow_empty=True)"
+systemctl restart asterisk
+```
 
 Run `scripts/doctor.sh` to check the result.
 

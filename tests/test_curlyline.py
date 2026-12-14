@@ -237,6 +237,26 @@ class ApplyConfigRollback(unittest.TestCase):
         self.assertNotIn("dialplan reload", self.calls)
         self.assertNotIn("pjsip reload", self.calls)
 
+    def test_empty_config_only_allowed_on_a_server_with_no_phones_yet(self):
+        real_gen = cldialplan.gen_pjsip
+        cldialplan.gen_pjsip = lambda db: cldialplan.TRANSPORT_HEADER
+        try:
+            # Fresh server: Asterisk's stock file (commented samples only) may be replaced.
+            clcore.PJSIP_CONF.write_text(";[6001]\n;type=endpoint\n")
+            cldialplan.apply_config(self.db)                       # default: refused
+            self.assertIn(";type=endpoint", clcore.PJSIP_CONF.read_text())
+            cldialplan.apply_config(self.db, allow_empty=True)     # installer: allowed
+            self.assertNotIn("type=endpoint", clcore.PJSIP_CONF.read_text())
+            # Live fleet: an empty regen is refused even when the flag is passed.
+            cldialplan.gen_pjsip = real_gen
+            cldialplan.apply_config(self.db)
+            live = clcore.PJSIP_CONF.read_text()
+            cldialplan.gen_pjsip = lambda db: cldialplan.TRANSPORT_HEADER
+            cldialplan.apply_config(self.db, allow_empty=True)
+            self.assertEqual(clcore.PJSIP_CONF.read_text(), live)
+        finally:
+            cldialplan.gen_pjsip = real_gen
+
     def test_shrunken_dialplan_is_rolled_back(self):
         cldialplan.apply_config(self.db)
         good = clcore.EXTENSIONS_CONF.read_text()
