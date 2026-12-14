@@ -83,6 +83,10 @@ python3 -m unittest discover -s tests
 
 After an intended change to the generated configuration, refresh the snapshots with `UPDATE_GOLDEN=1 python3 -m unittest discover -s tests` and review the diff before committing.
 
+## Linking servers
+
+Two families who each run their own CurlyLine can let chosen phones call each other, with no central service in between. The admins link the two servers once with an invite. After that, parents on each side connect phones from the app's Connect tab, and both sides must approve. See [docs/SERVER-LINKS.md](docs/SERVER-LINKS.md).
+
 ## Known rough edges
 
 - The SIP trunk is configured by editing one database row; there is no screen for it.
