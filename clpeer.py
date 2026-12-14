@@ -27,7 +27,15 @@ from clcore import get_db, token_hash, acmd, DOMAIN, APP_URL
 PROTO = 1
 INVITE_PREFIX = "curlyline-link"
 INVITE_TTL = 24 * 3600
-PEER_CONTEXT = "curlyline-peer-in"
+PEER_TRANSPORT = "transport-peer"
+PEER_PORT = 5092
+CA_BUNDLE = "/etc/ssl/certs/ca-certificates.crt"
+_EXT_RE = re.compile(r"^[0-9]{2,6}$")
+
+
+def peer_context(peer_id):
+    return f"curlyline-peer-{peer_id}"
+
 _HOST_RE = re.compile(r"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
 
 
@@ -56,6 +64,18 @@ def _ensure_schema():
             db.execute(
                 "CREATE TABLE IF NOT EXISTS peer_invites (code_hash TEXT PRIMARY KEY, "
                 "created REAL NOT NULL, expires REAL NOT NULL, used REAL)")
+            # A phone on a linked server, given a local extension so kids dial it like any other.
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS peer_phones (alias_ext TEXT PRIMARY KEY, peer_id TEXT NOT NULL, "
+                "remote_ext TEXT NOT NULL, remote_name TEXT NOT NULL DEFAULT '', created REAL NOT NULL, "
+                "UNIQUE (peer_id, remote_ext))")
+            # Permission for one local phone and one phone on a linked server to call each other.
+            # status: pending_out (we asked), pending_in (they asked), active (both sides agreed).
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS peer_connections (local_ext TEXT NOT NULL, peer_id TEXT NOT NULL, "
+                "remote_ext TEXT NOT NULL, remote_name TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, "
+                "requested_by TEXT NOT NULL DEFAULT '', created REAL NOT NULL, "
+                "PRIMARY KEY (local_ext, peer_id, remote_ext))")
             db.commit()
         finally:
             db.close()
@@ -64,6 +84,64 @@ def _ensure_schema():
 
 
 _ensure_schema()
+
+
+def safe_name(name):
+    """Names from another server end up in the dialplan and on caller ID: keep them inert."""
+    return re.sub(r"[^A-Za-z0-9 ._-]", "", str(name or ""))[:40].strip() or "Phone"
+
+
+def _rows(db, sql, args=()):
+    try:
+        return db.execute(sql, args).fetchall()
+    except Exception:
+        return []
+
+
+def active_peer_connections(db):
+    return _rows(db, "SELECT c.* FROM peer_connections c JOIN peers p ON p.id=c.peer_id "
+                     "WHERE c.status='active' AND p.status='active' ORDER BY c.local_ext, c.peer_id, c.remote_ext")
+
+
+def peer_inbound_exts(db):
+    """Local phones that at least one phone on a linked server may call."""
+    return {r["local_ext"] for r in active_peer_connections(db)}
+
+
+def alias_map(db):
+    return {(r["peer_id"], r["remote_ext"]): r for r in _rows(db, "SELECT * FROM peer_phones")}
+
+
+def _taken_exts(db):
+    taken = {r[0] for r in _rows(db, "SELECT id FROM phones")}
+    taken |= {r[0] for r in _rows(db, "SELECT ext FROM pstn_forward")}
+    taken |= {r[0] for r in _rows(db, "SELECT alias_ext FROM peer_phones")}
+    return taken
+
+
+def ensure_alias(db, peer_id, remote_ext, remote_name):
+    row = db.execute("SELECT alias_ext FROM peer_phones WHERE peer_id=? AND remote_ext=?", (peer_id, remote_ext)).fetchone()
+    if row:
+        return row["alias_ext"]
+    taken = _taken_exts(db)
+    for n in list(range(800, 900)) + list(range(300, 800)):
+        ext = str(n)
+        if ext not in taken:
+            db.execute("INSERT INTO peer_phones (alias_ext, peer_id, remote_ext, remote_name, created) VALUES (?,?,?,?,?)",
+                       (ext, peer_id, remote_ext, safe_name(remote_name), time.time()))
+            return ext
+    raise HTTPException(409, "No free extension numbers left for linked phones")
+
+
+def drop_unused_aliases(db):
+    db.execute("DELETE FROM peer_phones WHERE NOT EXISTS (SELECT 1 FROM peer_connections c "
+               "WHERE c.peer_id=peer_phones.peer_id AND c.remote_ext=peer_phones.remote_ext AND c.status='active')")
+
+
+def forget_peer(db, peer_id):
+    db.execute("DELETE FROM peer_connections WHERE peer_id=?", (peer_id,))
+    db.execute("DELETE FROM peer_phones WHERE peer_id=?", (peer_id,))
+    db.execute("DELETE FROM peers WHERE id=?", (peer_id,))
 
 
 def active_peers(db):
@@ -77,37 +155,91 @@ def active_peers(db):
 # Generated Asterisk configuration
 # ============================================================
 def gen_peers_pjsip(db):
-    """One endpoint per linked server, on the TLS transport, with a separate password in
-    each direction. The remote side is recognised by its address and must also authenticate."""
-    out = []
+    """One endpoint per linked server, with a separate password in each direction. Links use
+    their own TLS listener (5092) so that certificate checking can be switched on without
+    touching the listener the phone boxes use. The remote side is recognised by its address
+    and must also authenticate."""
+    peers = active_peers(db)
+    if not peers:
+        return ""
     me = slug(DOMAIN)
-    for p in active_peers(db):
+    out = [
+        f"\n[{PEER_TRANSPORT}]\ntype=transport\nprotocol=tls\nbind=0.0.0.0:{PEER_PORT}\n"
+        f"cert_file=/etc/asterisk/keys/fullchain.pem\npriv_key_file=/etc/asterisk/keys/privkey.pem\n"
+        f"method=tlsv1_2\nca_list_file={CA_BUNDLE}\nverify_server=yes\n"
+    ]
+    for p in peers:
         n = f"peer-{p['id']}"
         out.append(
             f"\n; Linked server: {p['domain']}\n"
-            f"[{n}]\ntype=endpoint\ntransport=transport-tls\ncontext={PEER_CONTEXT}\n"
+            f"[{n}]\ntype=endpoint\ntransport={PEER_TRANSPORT}\ncontext={peer_context(p['id'])}\n"
             f"disallow=all\nallow=ulaw\nallow=alaw\n"
             f"auth={n}-in\noutbound_auth={n}-out\naors={n}\n"
-            f"direct_media=no\nrtp_symmetric=yes\nfrom_user={me}\nfrom_domain={DOMAIN}\n"
+            f"direct_media=no\nrtp_symmetric=yes\nfrom_domain={DOMAIN}\n"
             f"\n[{n}-in]\ntype=auth\nauth_type=userpass\nusername={p['id']}\npassword={p['sip_pass_in']}\n"
             f"\n[{n}-out]\ntype=auth\nauth_type=userpass\nusername={me}\npassword={p['sip_pass_out']}\n"
-            f"\n[{n}]\ntype=aor\ncontact=sip:{p['domain']}:5091\\;transport=tls\nqualify_frequency=60\n"
+            f"\n[{n}]\ntype=aor\ncontact=sip:{p['domain']}:{PEER_PORT}\\;transport=tls\nqualify_frequency=60\n"
             f"\n[{n}-identify]\ntype=identify\nendpoint={n}\nmatch={p['domain']}\n"
         )
     return "".join(out)
 
 
-def gen_peers_dialplan(db):
-    """Where calls from linked servers land. Nothing is reachable from here yet."""
-    if not active_peers(db):
-        return []
-    return [
-        "",
-        f"[{PEER_CONTEXT}]",
-        "; Calls arriving from linked servers. No local phone and no trunk is reachable from here.",
-        "exten => _X.,1,Hangup(21)",
-        "exten => _+X.,1,Hangup(21)",
-    ]
+def gen_alias_dialplan(db):
+    """Lines for the [curlyline] context: each phone on a linked server is a local extension.
+    Only local phones with an approved connection may dial it; the caller ID sent across the
+    link is the caller's own extension, set here by the server and not taken from the box."""
+    conns = active_peer_connections(db)
+    lines = []
+    for (peer_id, remote_ext), a in sorted(alias_map(db).items(), key=lambda kv: kv[1]["alias_ext"]):
+        callers = sorted({c["local_ext"] for c in conns if c["peer_id"] == peer_id and c["remote_ext"] == remote_ext})
+        if not callers:
+            continue
+        al = a["alias_ext"]
+        lines.append(f"exten => {al},1,NoOp(Linked server phone: {safe_name(a['remote_name'])})")
+        for c in callers:
+            lines.append(f'exten => {al},n,GotoIf($["${{CHANNEL(endpoint)}}" = "{c}"]?ok)')
+        lines += [
+            f"exten => {al},n,Playback(ss-noservice)",
+            f"exten => {al},n,Hangup()",
+            f"exten => {al},n(ok),Set(CALLERID(num)=${{CHANNEL(endpoint)}})",
+            f"exten => {al},n,Dial(PJSIP/{remote_ext}@peer-{peer_id},45)",
+            f"exten => {al},n,Hangup()",
+        ]
+    return lines
+
+
+def gen_peers_dialplan(db, inbound_has_ok=None, gated="curlyline-gated"):
+    """One context per linked server: where its calls land. A call gets through only when the
+    called phone and the calling extension have an approved connection on THIS server; then it
+    joins the same post-permission entry point local calls use, so quiet hours and snooze apply.
+    Nothing else, and never the phone trunk, is reachable from here."""
+    inbound_has_ok = inbound_has_ok or {}
+    conns = active_peer_connections(db)
+    aliases = alias_map(db)
+    lines = []
+    for p in active_peers(db):
+        pid = p["id"]
+        lines += ["", f"[{peer_context(pid)}]", f"; Calls arriving from linked server {p['domain']}."]
+        mine = [c for c in conns if c["peer_id"] == pid]
+        for local in sorted({c["local_ext"] for c in mine}):
+            if not inbound_has_ok.get(local):
+                lines.append(f"exten => {local},1,Hangup(21)")     # snoozed, removed or not ringable
+                continue
+            callers = [c for c in mine if c["local_ext"] == local and (pid, c["remote_ext"]) in aliases]
+            lines.append(f"exten => {local},1,NoOp(From linked server {p['domain']})")
+            for c in callers:
+                lines.append(f'exten => {local},n,GotoIf($["${{CALLERID(num)}}" = "{c["remote_ext"]}"]?c{c["remote_ext"]})')
+            lines.append(f"exten => {local},n,Hangup(21)")
+            for c in callers:
+                a = aliases[(pid, c["remote_ext"])]
+                lines += [
+                    # Show the callee the local number they can dial to call back.
+                    f"exten => {local},n(c{c['remote_ext']}),Set(CALLERID(num)={a['alias_ext']})",
+                    f"exten => {local},n,Set(CALLERID(name)={safe_name(a['remote_name'])})",
+                    f"exten => {local},n,Goto({gated},{local}-ok,1)",
+                ]
+        lines += ["exten => _X.,1,Hangup(21)", "exten => _+X.,1,Hangup(21)"]
+    return lines
 
 
 def link_states():
@@ -158,6 +290,62 @@ class JoinReq(BaseModel):
     invite: str
 
 
+class LookupReq(BaseModel):
+    code: str          # FAMILYCODE@their-domain.com
+
+
+class PeerConnReq(BaseModel):
+    local_ext: str
+    peer_id: str
+    remote_ext: str
+    code: str = ""     # the other family's pairing code; needed only when requesting
+
+
+class PeerConnMsg(BaseModel):
+    """Sent between servers. `ext` is the receiving server's phone, `from_ext` the sender's."""
+    ext: str
+    from_ext: str
+    from_name: str = ""
+    code: str = ""
+
+
+def _local_phone(db, ext):
+    """A real, ringable local phone (not a cell-forward entry), or None."""
+    if not _EXT_RE.match(ext or ""):
+        return None
+    row = db.execute("SELECT * FROM phones WHERE id=?", (ext,)).fetchone()
+    if not row or db.execute("SELECT 1 FROM pstn_forward WHERE ext=?", (ext,)).fetchone():
+        return None
+    return row
+
+
+def _may_manage(db, user, ext):
+    if user["role"] == "admin":
+        return True
+    row = db.execute("SELECT family_id FROM phones WHERE id=?", (ext,)).fetchone()
+    return bool(row and row["family_id"] and row["family_id"] == (user.get("family_id") or ""))
+
+
+def _family_by_code(db, code):
+    code = (code or "").strip().upper()
+    if not re.match(r"^[A-Z0-9]{4,12}$", code):
+        return None
+    return db.execute("SELECT * FROM families WHERE invite_code=?", (code,)).fetchone()
+
+
+_code_misses = {}
+
+
+def _code_guess_ok(peer_id, hit):
+    """A linked server gets a limited number of wrong pairing codes per hour."""
+    now = time.time()
+    arr = [t for t in _code_misses.get(peer_id, []) if now - t < 3600]
+    if not hit:
+        arr.append(now)
+    _code_misses[peer_id] = arr
+    return len(arr) <= 20
+
+
 class LinkReq(BaseModel):
     proto: int = PROTO
     code: str
@@ -178,7 +366,7 @@ def _link_rate_ok(ip):
     return len(arr) <= 10
 
 
-def register(app, req_admin, apply_config, client_ip):
+def register(app, req_admin, apply_config, client_ip, get_user):
     """Attach the routes. Called once from server.py (which owns auth and apply_config)."""
 
     @app.get("/api/peers")
@@ -251,7 +439,7 @@ def register(app, req_admin, apply_config, client_ip):
             if row["api_key_out"]:
                 status, _ = _call_peer(row["domain"], "/api/peer/v1/unlink", {}, api_key=row["api_key_out"])
                 told = (status == 200)
-            db.execute("DELETE FROM peers WHERE id=?", (pid,))
+            forget_peer(db, pid)
             db.commit()
             apply_config(db, allow_empty=True)
             return {"ok": True, "other_server_notified": told}
@@ -309,7 +497,204 @@ def register(app, req_admin, apply_config, client_ip):
         db = get_db()
         try:
             row = _peer_from_key(db, request)
-            db.execute("DELETE FROM peers WHERE id=?", (row["id"],))
+            forget_peer(db, row["id"])
+            db.commit()
+            apply_config(db, allow_empty=True)
+            return {"ok": True}
+        finally:
+            db.close()
+
+    # ============================================================
+    # Connections between a local phone and a phone on a linked server
+    # ============================================================
+    def _get_peer(db, peer_id):
+        row = db.execute("SELECT * FROM peers WHERE id=? AND status='active'", (peer_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Not linked with that server")
+        return row
+
+    @app.post("/api/peer-connections/lookup")
+    def peer_lookup(req: LookupReq, user=Depends(get_user)):
+        code, _, domain = req.code.strip().partition("@")
+        domain = domain.strip().lower()
+        db = get_db()
+        try:
+            peer = db.execute("SELECT * FROM peers WHERE domain=? AND status='active'", (domain,)).fetchone()
+            if not peer:
+                raise HTTPException(404, "This server is not linked with that one. Ask whoever runs your phones to link the two servers first.")
+            status, body = _call_peer(domain, "/api/peer/v1/directory", {"code": code.strip().upper()}, api_key=peer["api_key_out"])
+            if status != 200:
+                raise HTTPException(404, body.get("detail") or "That pairing code was not recognised")
+            return {"peer_id": peer["id"], "server": peer["domain"], "family": safe_name(body.get("family")),
+                    "phones": [{"ext": str(x.get("ext")), "name": safe_name(x.get("name"))}
+                               for x in (body.get("phones") or []) if _EXT_RE.match(str(x.get("ext")))]}
+        finally:
+            db.close()
+
+    @app.get("/api/peer-connections")
+    def list_peer_connections(user=Depends(get_user)):
+        db = get_db()
+        try:
+            aliases = alias_map(db)
+            out = []
+            for c in _rows(db, "SELECT c.*, p.domain FROM peer_connections c JOIN peers p ON p.id=c.peer_id ORDER BY c.created"):
+                if not _may_manage(db, user, c["local_ext"]):
+                    continue
+                a = aliases.get((c["peer_id"], c["remote_ext"]))
+                out.append({"local_ext": c["local_ext"], "peer_id": c["peer_id"], "server": c["domain"],
+                            "remote_ext": c["remote_ext"], "remote_name": c["remote_name"], "status": c["status"],
+                            "dial": a["alias_ext"] if (a and c["status"] == "active") else None})
+            return {"connections": out}
+        finally:
+            db.close()
+
+    @app.post("/api/peer-connections/request")
+    def request_peer_connection(req: PeerConnReq, user=Depends(get_user)):
+        db = get_db()
+        try:
+            peer = _get_peer(db, req.peer_id)
+            phone = _local_phone(db, req.local_ext)
+            if not phone or not _may_manage(db, user, req.local_ext):
+                raise HTTPException(403, "That is not one of your phones")
+            if not _EXT_RE.match(req.remote_ext):
+                raise HTTPException(400, "Invalid extension")
+            if db.execute("SELECT 1 FROM peer_connections WHERE local_ext=? AND peer_id=? AND remote_ext=?",
+                          (req.local_ext, peer["id"], req.remote_ext)).fetchone():
+                raise HTTPException(409, "Already requested or connected")
+            status, body = _call_peer(peer["domain"], "/api/peer/v1/connection-request",
+                                      {"ext": req.remote_ext, "from_ext": req.local_ext,
+                                       "from_name": safe_name(phone["name"]), "code": req.code.strip().upper()},
+                                      api_key=peer["api_key_out"])
+            if status != 200:
+                raise HTTPException(502 if status in (0, 500, 502) else 403,
+                                    body.get("detail") or "The other server did not accept the request")
+            db.execute("INSERT INTO peer_connections (local_ext, peer_id, remote_ext, remote_name, status, requested_by, created) "
+                       "VALUES (?,?,?,?,?,?,?)", (req.local_ext, peer["id"], req.remote_ext, safe_name(body.get("name")),
+                                                  "pending_out", user["username"], time.time()))
+            db.commit()
+            return {"ok": True, "status": "pending_out"}
+        finally:
+            db.close()
+
+    @app.post("/api/peer-connections/approve")
+    def approve_peer_connection(req: PeerConnReq, user=Depends(get_user)):
+        db = get_db()
+        try:
+            peer = _get_peer(db, req.peer_id)
+            row = db.execute("SELECT * FROM peer_connections WHERE local_ext=? AND peer_id=? AND remote_ext=?",
+                             (req.local_ext, peer["id"], req.remote_ext)).fetchone()
+            if not row or row["status"] != "pending_in":
+                raise HTTPException(404, "No request waiting for approval")
+            phone = _local_phone(db, req.local_ext)
+            if not phone or not _may_manage(db, user, req.local_ext):
+                raise HTTPException(403, "That is not one of your phones")
+            # Tell the other side first: a connection must never be live on one server only.
+            status, body = _call_peer(peer["domain"], "/api/peer/v1/connection-approved",
+                                      {"ext": req.remote_ext, "from_ext": req.local_ext, "from_name": safe_name(phone["name"])},
+                                      api_key=peer["api_key_out"])
+            if status != 200:
+                raise HTTPException(502, body.get("detail") or "Could not reach the other server; try again")
+            db.execute("UPDATE peer_connections SET status='active' WHERE local_ext=? AND peer_id=? AND remote_ext=?",
+                       (req.local_ext, peer["id"], req.remote_ext))
+            dial = ensure_alias(db, peer["id"], req.remote_ext, row["remote_name"])
+            db.commit()
+            apply_config(db, allow_empty=True)
+            return {"ok": True, "dial": dial}
+        finally:
+            db.close()
+
+    @app.post("/api/peer-connections/revoke")
+    def revoke_peer_connection(req: PeerConnReq, user=Depends(get_user)):
+        db = get_db()
+        try:
+            row = db.execute("SELECT c.*, p.domain, p.api_key_out FROM peer_connections c JOIN peers p ON p.id=c.peer_id "
+                             "WHERE c.local_ext=? AND c.peer_id=? AND c.remote_ext=?",
+                             (req.local_ext, req.peer_id, req.remote_ext)).fetchone()
+            if not row:
+                raise HTTPException(404, "No such connection")
+            if not _may_manage(db, user, req.local_ext):
+                raise HTTPException(403, "That is not one of your phones")
+            # Remove locally first: this server stops honouring it even if the other is unreachable.
+            db.execute("DELETE FROM peer_connections WHERE local_ext=? AND peer_id=? AND remote_ext=?",
+                       (req.local_ext, req.peer_id, req.remote_ext))
+            drop_unused_aliases(db)
+            db.commit()
+            apply_config(db, allow_empty=True)
+            status, _ = _call_peer(row["domain"], "/api/peer/v1/connection-revoked",
+                                   {"ext": req.remote_ext, "from_ext": req.local_ext}, api_key=row["api_key_out"])
+            return {"ok": True, "other_server_notified": status == 200}
+        finally:
+            db.close()
+
+    # ---- called by the other server ----
+
+    @app.post("/api/peer/v1/directory")
+    def peer_directory(body: dict, request: Request):
+        db = get_db()
+        try:
+            peer = _peer_from_key(db, request)
+            fam = _family_by_code(db, body.get("code"))
+            if not _code_guess_ok(peer["id"], bool(fam)):
+                raise HTTPException(429, "Too many wrong pairing codes; try again later")
+            if not fam:
+                raise HTTPException(404, "That pairing code was not recognised")
+            phones = [r for r in _rows(db, "SELECT id, name FROM phones WHERE family_id=? ORDER BY id", (fam["id"],))
+                      if _local_phone(db, r["id"])]
+            return {"family": safe_name(fam["name"]), "phones": [{"ext": r["id"], "name": safe_name(r["name"])} for r in phones]}
+        finally:
+            db.close()
+
+    @app.post("/api/peer/v1/connection-request")
+    def peer_connection_request(msg: PeerConnMsg, request: Request):
+        db = get_db()
+        try:
+            peer = _peer_from_key(db, request)
+            if peer["status"] != "active":
+                raise HTTPException(403, "Link is not active")
+            fam = _family_by_code(db, msg.code)
+            if not _code_guess_ok(peer["id"], bool(fam)):
+                raise HTTPException(429, "Too many wrong pairing codes; try again later")
+            phone = _local_phone(db, msg.ext)
+            if not fam or not phone or phone["family_id"] != fam["id"] or not _EXT_RE.match(msg.from_ext):
+                raise HTTPException(403, "Pairing code does not match that phone")
+            existing = db.execute("SELECT status FROM peer_connections WHERE local_ext=? AND peer_id=? AND remote_ext=?",
+                                  (msg.ext, peer["id"], msg.from_ext)).fetchone()
+            if not existing:
+                db.execute("INSERT INTO peer_connections (local_ext, peer_id, remote_ext, remote_name, status, requested_by, created) "
+                           "VALUES (?,?,?,?,?,?,?)", (msg.ext, peer["id"], msg.from_ext, safe_name(msg.from_name),
+                                                      "pending_in", f"server:{peer['domain']}", time.time()))
+                db.commit()
+            return {"ok": True, "name": safe_name(phone["name"])}
+        finally:
+            db.close()
+
+    @app.post("/api/peer/v1/connection-approved")
+    def peer_connection_approved(msg: PeerConnMsg, request: Request):
+        db = get_db()
+        try:
+            peer = _peer_from_key(db, request)
+            # Only a request THIS server sent can be approved by the other side.
+            row = db.execute("SELECT * FROM peer_connections WHERE local_ext=? AND peer_id=? AND remote_ext=? AND status='pending_out'",
+                             (msg.ext, peer["id"], msg.from_ext)).fetchone()
+            if not row or peer["status"] != "active":
+                raise HTTPException(404, "No matching request")
+            db.execute("UPDATE peer_connections SET status='active' WHERE local_ext=? AND peer_id=? AND remote_ext=?",
+                       (msg.ext, peer["id"], msg.from_ext))
+            ensure_alias(db, peer["id"], msg.from_ext, row["remote_name"] or msg.from_name)
+            db.commit()
+            apply_config(db, allow_empty=True)
+            return {"ok": True}
+        finally:
+            db.close()
+
+    @app.post("/api/peer/v1/connection-revoked")
+    def peer_connection_revoked(msg: PeerConnMsg, request: Request):
+        db = get_db()
+        try:
+            peer = _peer_from_key(db, request)
+            db.execute("DELETE FROM peer_connections WHERE local_ext=? AND peer_id=? AND remote_ext=?",
+                       (msg.ext, peer["id"], msg.from_ext))
+            drop_unused_aliases(db)
             db.commit()
             apply_config(db, allow_empty=True)
             return {"ok": True}

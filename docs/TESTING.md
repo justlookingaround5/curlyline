@@ -4,7 +4,7 @@ Last full run: December 2026.
 
 ## Automated tests
 
-`python3 -m unittest discover -s tests` runs 31 tests with no Asterisk and no network. They cover:
+`python3 -m unittest discover -s tests` runs 32 tests with no Asterisk and no network. They cover:
 
 - The generated Asterisk configuration, compared against snapshot files.
 - Permission rules in the dial plan: who may call whom, quiet hours, and that post-permission entry points cannot be dialed directly by a phone.
@@ -35,9 +35,19 @@ Last full run: December 2026.
 
 Bugs that test found and fixed: a Python package conflict on stock Ubuntu, the old SIP driver holding port 5060, the first admin account lacking admin rights, a repeat install deleting the saved first-login file, and a new server keeping Asterisk's sample configuration until the first phone was added.
 
-## Server links (in progress)
+## Server links
 
-Tested between two real servers: creating an invite and joining from the other side, in both directions; a wrong, reused or expired invite is refused; a server claiming another server's name is refused; both phone systems report the encrypted link up; unlinking from either side removes it from both. Calls across a link are not implemented yet. The link is encrypted, but the servers do not yet verify each other's certificate.
+Tested between two real servers with software phones (32 unit tests cover the generated configuration):
+
+- Linking: invite created on one server and joined from the other, in both directions. A wrong, reused or expired invite is refused. A server claiming another server's name is refused. Unlinking from either side removes the link on both.
+- The link is TLS on its own port (5092) with certificate checking on. Pointing a link at a name that does not match the other server's certificate was refused.
+- Connection request: a parent on server A looks up a family on server B by pairing code, requests a connection, and a parent on B approves. A wrong pairing code, a request without a code, and an approval attempted from the requesting side were all refused.
+- Calls: before approval the number does not exist. After approval the call was answered across the link, in both directions, and the called phone saw a local number it can dial back. A second phone on the calling server that was not approved was refused.
+- A dishonest server: calls sent across the link with a caller ID that was not approved, and to an outside phone number, were hung up by the receiving server before any phone rang.
+- Snooze on the called phone blocks calls from the other server too.
+- Revoking from one side removed the connection and the number on both servers.
+
+Not tested: quiet hours across a link, more than two servers, servers behind home routers, audio quality over long distances, and the parent app (there is no screen for this yet).
 
 ## Not tested on a clean install
 

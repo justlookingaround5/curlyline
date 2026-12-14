@@ -81,7 +81,7 @@ else
 fi
 
 say "Firewall"
-for r in 22/tcp 80/tcp 443/tcp 5060/udp 5091/tcp 35777/udp 10000:20000/udp 514/udp; do ufw allow "$r" >/dev/null; done
+for r in 22/tcp 80/tcp 443/tcp 5060/udp 5091/tcp 5092/tcp 35777/udp 10000:20000/udp 514/udp; do ufw allow "$r" >/dev/null; done
 ufw --force enable >/dev/null
 
 say "fail2ban"

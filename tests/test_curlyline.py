@@ -259,28 +259,65 @@ class ApplyConfigRollback(unittest.TestCase):
 
     def test_linked_server_sections(self):
         import clpeer
-        self.db.execute("INSERT INTO peers (id, domain, name, status, sip_pass_in, sip_pass_out, api_key_in_hash, "
-                        "api_key_out, created) VALUES ('other-example-org','other.example.org','Other','active',"
-                        "'IN-SECRET','OUT-SECRET','h','k',0)")
-        self.db.execute("INSERT INTO peers (id, domain, name, status, created) VALUES ('p2','pending.example.org','P','pending',0)")
+        d = self.db
+        d.execute("INSERT INTO peers (id, domain, name, status, sip_pass_in, sip_pass_out, api_key_in_hash, "
+                  "api_key_out, created) VALUES ('other-example-org','other.example.org','Other','active',"
+                  "'IN-SECRET','OUT-SECRET','h','k',0)")
+        d.execute("INSERT INTO peers (id, domain, name, status, created) VALUES ('p2','pending.example.org','P','pending',0)")
+        # 111 <-> their 444 is approved; 777 -> their 444 is only requested.
+        d.execute("INSERT INTO peer_connections VALUES ('111','other-example-org','444','Far Kid','active','x',0)")
+        d.execute("INSERT INTO peer_connections VALUES ('777','other-example-org','444','Far Kid','pending_out','x',0)")
+        d.execute("INSERT INTO peer_phones VALUES ('801','other-example-org','444','Far Kid; evil)',0)")
         try:
-            pj = cldialplan.gen_pjsip(self.db)
-            ext = cldialplan.gen_extensions(self.db)
+            pj = cldialplan.gen_pjsip(d)
+            ext = cldialplan.gen_extensions(d)
         finally:
-            self.db.execute("DELETE FROM peers")
-        self.assertIn("[peer-other-example-org]\ntype=endpoint\ntransport=transport-tls\ncontext=curlyline-peer-in", pj)
-        self.assertIn("username=other-example-org\npassword=IN-SECRET", pj)      # they authenticate to us
-        self.assertIn("username=example-com\npassword=OUT-SECRET", pj)            # we authenticate to them
-        self.assertIn("contact=sip:other.example.org:5091\\;transport=tls", pj)
-        self.assertNotIn("pending.example.org", pj)                              # unfinished links get nothing
-        # Calls from a linked server land in a context with no route to phones or the trunk.
-        peer_ctx = ext.split("[curlyline-peer-in]")[1]
+            for t in ("peers", "peer_connections", "peer_phones"):
+                d.execute(f"DELETE FROM {t}")
+        # Link endpoint: own verified TLS listener, a password each way, pending links get nothing.
+        self.assertIn("[transport-peer]\ntype=transport\nprotocol=tls\nbind=0.0.0.0:5092", pj)
+        self.assertIn("verify_server=yes", pj)
+        self.assertIn("[peer-other-example-org]\ntype=endpoint\ntransport=transport-peer\ncontext=curlyline-peer-other-example-org", pj)
+        self.assertIn("username=other-example-org\npassword=IN-SECRET", pj)
+        self.assertIn("username=example-com\npassword=OUT-SECRET", pj)
+        self.assertIn("contact=sip:other.example.org:5092\\;transport=tls", pj)
+        self.assertNotIn("pending.example.org", pj)
+        self.assertNotIn("from_user", pj.split("[transport-peer]")[1])
+        # Outbound: only the approved local phone may dial the alias; caller ID is set by the server.
+        home = ext.split("[curlyline]")[1].split("[curlyline-gated]")[0]
+        self.assertIn('exten => 801,n,GotoIf($["${CHANNEL(endpoint)}" = "111"]?ok)', home)
+        self.assertNotIn('"777"]?ok', home)
+        self.assertIn("exten => 801,n(ok),Set(CALLERID(num)=${CHANNEL(endpoint)})", home)
+        self.assertIn("exten => 801,n,Dial(PJSIP/444@peer-other-example-org,45)", home)
+        self.assertIn("NoOp(Linked server phone: Far Kid evil)", home)        # hostile name made inert
+        # Inbound: their 444 may ring our 111 and nothing else; no trunk, no other phone.
+        peer_ctx = ext.split("[curlyline-peer-other-example-org]")[1]
+        self.assertIn('exten => 111,n,GotoIf($["${CALLERID(num)}" = "444"]?c444)', peer_ctx)
+        self.assertIn("exten => 111,n(c444),Set(CALLERID(num)=801)", peer_ctx)
+        self.assertIn("exten => 111,n,Goto(curlyline-gated,111-ok,1)", peer_ctx)
+        self.assertNotIn("exten => 777", peer_ctx)
         self.assertNotIn("Dial(", peer_ctx)
-        self.assertNotIn("Goto", peer_ctx)
-        self.assertEqual(clpeer.gen_peers_dialplan(self.db), [])                 # no links -> no context at all
+        self.assertNotIn("telnyx", peer_ctx)
+        self.assertIn("exten => 111-ok,1,", ext)                                # the entry point it jumps to exists
+        self.assertEqual(clpeer.gen_peers_dialplan(d), [])                      # no links -> no context at all
         self.assertTrue(clpeer.valid_domain("a.example.org"))
         for bad in ("localhost", "10.0.0.1", "a b.com", "x.com/evil", "x.com:8080", ""):
             self.assertFalse(clpeer.valid_domain(bad), bad)
+
+    def test_linked_server_cannot_ring_a_snoozed_phone(self):
+        import clpeer
+        d = self.db
+        d.execute("INSERT INTO peers (id, domain, name, status, sip_pass_in, sip_pass_out, api_key_in_hash, "
+                  "api_key_out, created) VALUES ('o','other.example.org','Other','active','a','b','h','k',0)")
+        d.execute("INSERT INTO peer_connections VALUES ('111','o','444','Far Kid','active','x',0)")
+        d.execute("INSERT INTO peer_phones VALUES ('801','o','444','Far Kid',0)")
+        try:
+            lines = clpeer.gen_peers_dialplan(d, {"111": False})
+        finally:
+            for t in ("peers", "peer_connections", "peer_phones"):
+                d.execute(f"DELETE FROM {t}")
+        self.assertIn("exten => 111,1,Hangup(21)", lines)
+        self.assertFalse([l for l in lines if "Goto(" in l])
 
     def test_shrunken_dialplan_is_rolled_back(self):
         cldialplan.apply_config(self.db)

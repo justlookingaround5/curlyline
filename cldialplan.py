@@ -226,6 +226,10 @@ def gen_extensions(db):
     # whether each currently has a `{ext}-ok` entry point (absent when snoozed / no callers).
     inbound_has_ok = {}
 
+    # Phones on linked servers, dialable as local extensions by the phones allowed to.
+    lines += clpeer.gen_alias_dialplan(db)
+    peer_callees = clpeer.peer_inbound_exts(db)
+
     for p in phones:
         pid = p["id"]
         qh = qh_map.get(pid)
@@ -238,7 +242,7 @@ def gen_extensions(db):
             lines.append(f"exten => {pid},1,Playback(ss-noservice)")
             lines.append(f"exten => {pid},n,Hangup()")
             inbound_has_ok[pid] = False
-        elif not allowed_callers:
+        elif not allowed_callers and pid not in peer_callees:
             lines.append(f"exten => {pid},1,Playback(ss-noservice)")
             lines.append(f"exten => {pid},n,Hangup()")
             inbound_has_ok[pid] = False
@@ -411,7 +415,7 @@ def gen_extensions(db):
             "exten => s,1,Hangup()",
             "exten => i,1,Hangup()",
         ]
-    lines += clpeer.gen_peers_dialplan(db)
+    lines += clpeer.gen_peers_dialplan(db, inbound_has_ok, GATED)
     return "\n".join(lines)
 
 _config_lock = threading.Lock()

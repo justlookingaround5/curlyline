@@ -55,6 +55,7 @@ ufw allow 80/tcp
 ufw allow 443/tcp
 ufw allow 5060/udp          # SIP over UDP
 ufw allow 5091/tcp          # SIP over TLS
+ufw allow 5092/tcp          # links to other CurlyLine servers
 ufw allow 35777/udp         # SIP over UDP on an alternate port
 ufw allow 10000:20000/udp   # call audio
 ufw allow 514/udp           # box syslog (optional)

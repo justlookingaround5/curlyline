@@ -1,0 +1,35 @@
+# Linking two CurlyLine servers
+
+Two families who each run their own CurlyLine server can let chosen phones call each other. There is no central directory: the two servers talk to each other directly.
+
+## How it works
+
+1. **The admins link the servers.** One admin creates an invite (admin app, Boxes tab, Linked servers) and sends it to the other, who pastes it in. The invite works once and expires after 24 hours. Each server calls the other back over HTTPS to confirm it really is at the name it claims, then they exchange a separate random password for each direction.
+2. **A parent requests a connection.** They need the other family's pairing code. Their server asks the other server for that family's phones, and the parent picks one.
+3. **A parent on the other server approves.** Only then does each server give the other phone a local 3-digit number (800 upwards). Kids dial that number like any other.
+4. **Either side can revoke.** The number stops working on both servers.
+
+## What a linked server can and cannot do
+
+- It can ring only the phones that have an approved connection, and only when the call claims to come from the approved phone on its side.
+- It can never reach your phone trunk, cell-forward numbers, or any other phone.
+- Snooze and quiet hours on the called phone apply to its calls.
+- You are trusting the other server's admin about which of their phones is calling. A dishonest admin could place a call from a different one of their phones while claiming to be the approved one. They cannot reach a phone you did not approve.
+
+## Requirements
+
+- Both servers need a real certificate for their name (Let's Encrypt is fine). The link checks it.
+- Port 5092/tcp open on both servers.
+- `app.<domain>` must reach the CurlyLine app on both servers.
+
+## API (until the parent app has a screen)
+
+All of these need a signed-in parent or admin.
+
+| Call | What it does |
+|---|---|
+| `POST /api/peer-connections/lookup` `{"code":"CODE@their-domain"}` | List the other family's phones |
+| `POST /api/peer-connections/request` `{"local_ext","peer_id","remote_ext","code"}` | Ask to connect one of your phones |
+| `GET /api/peer-connections` | Your connections and requests, with the number to dial |
+| `POST /api/peer-connections/approve` `{"local_ext","peer_id","remote_ext"}` | Approve a request made to you |
+| `POST /api/peer-connections/revoke` `{"local_ext","peer_id","remote_ext"}` | Remove a connection or request |

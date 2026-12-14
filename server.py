@@ -205,7 +205,7 @@ def snooze_checker():
             pass
 
 import clpeer  # noqa: E402
-clpeer.register(app, req_admin, apply_config, _client_ip)
+clpeer.register(app, req_admin, apply_config, _client_ip, get_user)
 
 checker_thread = threading.Thread(target=snooze_checker, daemon=True)
 checker_thread.start()
