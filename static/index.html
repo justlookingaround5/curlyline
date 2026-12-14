@@ -10,9 +10,6 @@
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/icon-192.png">
 <title>Curly Line</title>
-<!-- SIP.js (WebRTC browser calling) fully retired 2026-07-20 — no account uses it, and
-     initSIP() guards on !window.SIP so its absence is a safe no-op. Removing this ~200KB
-     render-blocking download speeds cold load for families on slow/rural connections. -->
 <style>
 :root {
   --bg: #1a1510; --card: #241f18; --card2: #2e2720;
@@ -968,7 +965,41 @@ function kvRow(label,val,mono){
       h('button',{className:'btn btn-sm btn-ghost',style:{fontSize:'10px',padding:'2px 6px',flexShrink:0},onClick:()=>copyText(val,label)},'copy')));
 }
 
-function renderBoxes(){
+// ---- Linked servers (other CurlyLine servers this one can exchange calls with) ----
+async function loadPeers(){const r=await api('/peers');if(r){S.peers=r.peers||[];S.peersSelf=r.this_server||'';S.peersLoaded=true;render()}}
+async function makePeerInvite(){
+  const r=await api('/peers/invite',{method:'POST'});
+  if(r&&r.invite)showCreds('🔗 Invite for another server',[['Send this to the other server\'s admin',r.invite,false],['Valid for',r.expires_in_hours+' hours, one use',false]]);
+}
+function joinPeer(){
+  openForm({title:'Link with another server',hint:'Paste the invite the other server\'s admin sent you. Linking lets parents on both servers request connections; it does not let anyone call anyone by itself.',
+    fields:[{key:'invite',label:'Invite',type:'textarea',placeholder:'curlyline-link:their-domain.com:…'}],submit:'Link servers',
+    onSubmit:async v=>{const r=await api('/peers/join',{method:'POST',body:JSON.stringify({invite:(v.invite||'').trim()})});if(r&&r.ok){S.modal=null;toast('Linked with '+r.domain,'ok');await loadPeers()}}});
+}
+async function unlinkPeer(p){
+  if(!confirm('Unlink '+p.domain+'? Phones on the two servers will no longer be able to call each other.'))return;
+  const r=await api('/peers/'+p.id,{method:'DELETE'});
+  if(r&&r.ok){toast(r.other_server_notified?'Unlinked':'Unlinked here. The other server could not be reached, so its admin should remove the link too.','ok');await loadPeers()}
+}
+function renderPeers(){
+  if(!S.peersLoaded){S.peersLoaded='loading';loadPeers()}
+  const peers=S.peers||[];
+  return h('div',{className:'card',style:{marginTop:'16px'}},
+    h('div',{className:'card-title'},'🔗 Linked servers'),
+    h('div',{style:{fontSize:'13px',opacity:.75,margin:'4px 0 10px'}},'Other CurlyLine servers this one is linked with'+(S.peersSelf?' (this server is '+S.peersSelf+')':'')+'.'),
+    peers.length?h('div',{},...peers.map(p=>h('div',{className:'info-row'},
+        h('div',{className:'info-label'},p.name||p.domain),
+        h('div',{className:'info-val'},
+          h('span',{style:{marginRight:'10px'}},p.status!=='active'?'⏳ pending':(p.link_up===true?'🟢 link up':(p.link_up===false?'🔴 link down':'⚪ checking'))),
+          h('button',{className:'btn btn-sm btn-ghost',onClick:()=>unlinkPeer(p)},'Unlink')))))
+      :h('div',{className:'empty'},'Not linked with any other server.'),
+    h('div',{style:{display:'flex',gap:'8px',marginTop:'12px',flexWrap:'wrap'}},
+      h('button',{className:'btn btn-sm btn-primary',onClick:makePeerInvite},'Create invite'),
+      h('button',{className:'btn btn-sm btn-ghost',onClick:joinPeer},'Enter an invite'),
+      h('button',{className:'btn btn-sm btn-ghost',onClick:loadPeers},'Refresh')));
+}
+function renderBoxes(){return h('div',{},renderBoxesInner(),renderPeers())}
+function renderBoxesInner(){
   const virtualExts=new Set((S.fwds||[]).filter(f=>f.virtual).map(f=>f.ext));
   const boxes=S.phones.filter(p=>!p.webrtc&&!virtualExts.has(p.id));
   const total=boxes.length;
@@ -1241,7 +1272,6 @@ function render(){
   root.appendChild((pages[S.tab]||renderHome)());
   root.appendChild(renderTabBar());
   const modal=renderModal();if(modal)root.appendChild(modal);
-  renderCallOverlay();
 }
 
 // Escape closes any open modal (a11y: keyboard users + a quick out for the non-technical).
@@ -1249,7 +1279,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.modal){S.modal=nu
 
 async function init(){
   render(); // paint the login screen or loading spinner immediately, before any network wait
-  if(S.token){const me=await api('/me');if(me){if(me.role!=='admin'){location.href='/';return}S.user=me;await loadAll();initSIP()}else{S.token='';localStorage.removeItem('cl_token')}}
+  if(S.token){const me=await api('/me');if(me){if(me.role!=='admin'){location.href='/';return}S.user=me;await loadAll()}else{S.token='';localStorage.removeItem('cl_token')}}
   S.loading=false;
   render();
   setInterval(async()=>{

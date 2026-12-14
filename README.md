@@ -52,6 +52,7 @@ The app owns Asterisk's `pjsip.conf` and `extensions.conf`. Every change in the 
 | `cldialplan.py` | Generates the Asterisk configuration and applies it safely |
 | `clprovision.py` | Generates Grandstream box configuration |
 | `clpstn.py` | Approved-number and contact helpers |
+| `clpeer.py` | Links between separately run servers |
 | `static/` | Parent app, admin app, landing page |
 | `scripts/` | Setup, box onboarding, monitoring, backup |
 | `deploy/` | Sample nginx, systemd, cron and environment files |
@@ -89,7 +90,7 @@ After an intended change to the generated configuration, refresh the snapshots w
 - Scripts assume the install lives at `/opt/curlyline`.
 - The box configuration template has been bench-tested on specific firmware versions noted in `clprovision.py`. Grandstream setting numbers differ between hardware generations; verify on a spare box before trusting a change.
 - Grandstream firmware and configuration templates are not included. Get them from Grandstream.
-- Each server is an island. Phones on two separately run servers cannot call each other.
+- Linking two separately run servers is in progress. Admins can link and unlink servers today (admin app, Boxes tab), but phones on different servers cannot call each other yet.
 
 ## License
 

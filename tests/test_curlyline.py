@@ -257,6 +257,31 @@ class ApplyConfigRollback(unittest.TestCase):
         finally:
             cldialplan.gen_pjsip = real_gen
 
+    def test_linked_server_sections(self):
+        import clpeer
+        self.db.execute("INSERT INTO peers (id, domain, name, status, sip_pass_in, sip_pass_out, api_key_in_hash, "
+                        "api_key_out, created) VALUES ('other-example-org','other.example.org','Other','active',"
+                        "'IN-SECRET','OUT-SECRET','h','k',0)")
+        self.db.execute("INSERT INTO peers (id, domain, name, status, created) VALUES ('p2','pending.example.org','P','pending',0)")
+        try:
+            pj = cldialplan.gen_pjsip(self.db)
+            ext = cldialplan.gen_extensions(self.db)
+        finally:
+            self.db.execute("DELETE FROM peers")
+        self.assertIn("[peer-other-example-org]\ntype=endpoint\ntransport=transport-tls\ncontext=curlyline-peer-in", pj)
+        self.assertIn("username=other-example-org\npassword=IN-SECRET", pj)      # they authenticate to us
+        self.assertIn("username=example-com\npassword=OUT-SECRET", pj)            # we authenticate to them
+        self.assertIn("contact=sip:other.example.org:5091\\;transport=tls", pj)
+        self.assertNotIn("pending.example.org", pj)                              # unfinished links get nothing
+        # Calls from a linked server land in a context with no route to phones or the trunk.
+        peer_ctx = ext.split("[curlyline-peer-in]")[1]
+        self.assertNotIn("Dial(", peer_ctx)
+        self.assertNotIn("Goto", peer_ctx)
+        self.assertEqual(clpeer.gen_peers_dialplan(self.db), [])                 # no links -> no context at all
+        self.assertTrue(clpeer.valid_domain("a.example.org"))
+        for bad in ("localhost", "10.0.0.1", "a b.com", "x.com/evil", "x.com:8080", ""):
+            self.assertFalse(clpeer.valid_domain(bad), bad)
+
     def test_shrunken_dialplan_is_rolled_back(self):
         cldialplan.apply_config(self.db)
         good = clcore.EXTENSIONS_CONF.read_text()

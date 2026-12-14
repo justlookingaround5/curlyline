@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import threading
+import clpeer
 from clcore import (
     DEFAULT_TZ,
     EXTENSIONS_CONF,
@@ -100,6 +101,7 @@ def gen_pjsip(db):
     pstn = load_pstn_config(db)
     if pstn.get("enabled"):
         s.append(gen_telnyx_pjsip(pstn))
+    s.append(clpeer.gen_peers_pjsip(db))
     return "".join(s)
 
 def gen_extensions(db):
@@ -409,6 +411,7 @@ def gen_extensions(db):
             "exten => s,1,Hangup()",
             "exten => i,1,Hangup()",
         ]
+    lines += clpeer.gen_peers_dialplan(db)
     return "\n".join(lines)
 
 _config_lock = threading.Lock()
@@ -459,7 +462,9 @@ def _endpoint_count():
     out = acmd("pjsip show endpoints")
     if out.startswith("Error:"):
         return None
-    return len(re.findall(r"^\s*Endpoint:\s+\S+", out, re.M))
+    # Phones only: the header row, the trunk and linked servers are not part of the fleet
+    # this check protects, and unlinking the only peer must not look like a collapse.
+    return len(re.findall(r"^\s*Endpoint:\s+(?!peer-|telnyx|<)\S+", out, re.M))
 
 def _guarded_reload(kind, path, reload_cmd, count_fn, last_good):
     """1.3: reload, then compare what Asterisk actually loaded against what it had before.
@@ -488,15 +493,18 @@ def _guarded_reload(kind, path, reload_cmd, count_fn, last_good):
                            "apply will try again. Check `journalctl -u curlyline-admin` and the generator.")
     return False
 
-def _live_has_endpoints():
+def _live_has_phones():
+    # Phone endpoints are the ones in the [curlyline] context; trunk and linked-server
+    # endpoints use their own contexts and do not count.
     try:
-        return bool(re.search(r"^type=endpoint", PJSIP_CONF.read_text(), re.M))
+        return bool(re.search(r"^context=curlyline$", PJSIP_CONF.read_text(), re.M))
     except Exception:
         return True   # unreadable: assume a live fleet and stay cautious
 
 def apply_config(db, allow_empty=False):
-    # allow_empty is for first-time setup only (install.sh): it lets a server with no phones
-    # yet replace Asterisk's stock sample files. It is ignored once the live file has endpoints.
+    # allow_empty lets a server with no phones yet write its configuration (first-time setup,
+    # and linking or unlinking another server before any phone exists). It is ignored once the
+    # live file has phone endpoints, so it can never de-register a working fleet.
     # Serialize regen+reload across request threads AND the background checker so two
     # writers can't interleave and truncate a live config (blast radius = all families).
     # Skip the Asterisk reload entirely when nothing actually changed (a snooze toggle that
@@ -510,7 +518,7 @@ def apply_config(db, allow_empty=False):
             return
         # Safety floor: never install a near-empty pjsip.conf. If a DB read ever returns empty
         # mid-regen, writing TRANSPORT_HEADER-only + reloading would DE-REGISTER the whole fleet.
-        if "type=endpoint" not in new_pjsip and not (allow_empty and not _live_has_endpoints()):
+        if "type=endpoint" not in new_pjsip and not (allow_empty and not _live_has_phones()):
             print("apply_config ABORT: generated pjsip.conf has no endpoints — refusing to de-register the fleet", flush=True)
             return
         # Reload ONLY the subsystem whose file actually changed (snooze/quiet/connection edits

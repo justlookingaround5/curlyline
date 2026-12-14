@@ -4,7 +4,7 @@ Last full run: December 2026.
 
 ## Automated tests
 
-`python3 -m unittest discover -s tests` runs 30 tests with no Asterisk and no network. They cover:
+`python3 -m unittest discover -s tests` runs 31 tests with no Asterisk and no network. They cover:
 
 - The generated Asterisk configuration, compared against snapshot files.
 - Permission rules in the dial plan: who may call whom, quiet hours, and that post-permission entry points cannot be dialed directly by a phone.
@@ -34,6 +34,10 @@ Last full run: December 2026.
 | Backup, monitor, resync, certificate check, password reset scripts | Run without error |
 
 Bugs that test found and fixed: a Python package conflict on stock Ubuntu, the old SIP driver holding port 5060, the first admin account lacking admin rights, a repeat install deleting the saved first-login file, and a new server keeping Asterisk's sample configuration until the first phone was added.
+
+## Server links (in progress)
+
+Tested between two real servers: creating an invite and joining from the other side, in both directions; a wrong, reused or expired invite is refused; a server claiming another server's name is refused; both phone systems report the encrypted link up; unlinking from either side removes it from both. Calls across a link are not implemented yet. The link is encrypted, but the servers do not yet verify each other's certificate.
 
 ## Not tested on a clean install
 
