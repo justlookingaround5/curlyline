@@ -56,7 +56,7 @@ step "A broken update is rolled back"
 echo "0000000000000000000000000000000000000000 old" > $APP/INSTALLED-VERSION
 BROKEN="$(mktemp -d)"; git clone -q "$SRC" "$BROKEN/repo" 2>/dev/null || { cp -r "$SRC" "$BROKEN/repo"; git -C "$BROKEN/repo" init -q; }
 cd "$BROKEN/repo"; git checkout -q -b broken
-echo 'exit 1' >> scripts/doctor.sh
+sed -i 's/^exit \$FAIL$/exit 1/' scripts/doctor.sh; grep -q '^exit 1$' scripts/doctor.sh
 git -c user.name=ci -c user.email=ci@example.test commit -qam "break the health check"
 if CURLYLINE_REPO="$BROKEN/repo" CURLYLINE_BRANCH=broken bash $APP/scripts/update.sh; then echo "A broken update was accepted"; exit 1; fi
 cd /
