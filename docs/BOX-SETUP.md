@@ -6,17 +6,15 @@ Set up and test every box at your own house before it goes anywhere.
 
 ## 1. Create the phone on the server
 
-1. In the admin app, add the phone (name, family, extension).
-2. Find the box's MAC address on its label.
-3. In the admin app's Boxes tab, choose Onboard and enter the MAC. Or on the server:
+In the admin app, choose **Add a phone** (on the Getting started checklist, or Settings, Phones, + Add). Enter a name, the family, a number, and the MAC address from the label under the box. Tick the V2 box if the label says HT801 V2 or HT802 V2; those boxes get two extra settings, a nightly reboot and a trimmed codec list.
 
-   ```
-   python3 scripts/onboard-box.py <ext> <mac>
-   ```
+The app then shows the values to type into the box, including the **Config Server Path**. That path contains a secret. Treat it like a password. The same screen updates by itself when the box collects its settings and when the phone comes online.
 
-Either one generates a random SIP password and a random box admin password, reloads the phone system, and shows the **Config Server Path** to enter on the box. That path contains the secret token. Treat it like a password.
+For a phone that already exists, use Boxes, Onboard (or Re-provision), or on the server:
 
-If the box is the newer V2 hardware (HT801 V2 / HT802 V2), add its MAC, lowercase with no separators, to the `v2_macs` list in `data/provision-config.json`. V2 boxes get two extra settings: a nightly reboot and a trimmed set of SIP headers.
+```
+python3 scripts/onboard-box.py <ext> <mac>
+```
 
 ## 2. Point the box at the server
 

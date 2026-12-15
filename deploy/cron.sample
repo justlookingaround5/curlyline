@@ -8,5 +8,5 @@ CURLYLINE_DOMAIN=example.com
 7 7 * * * root python3 /opt/curlyline/scripts/hourly-resync.py >> /var/log/curlyline-monitor.log 2>&1
 # Warn before a TLS certificate expires.
 0 8 * * * root python3 /opt/curlyline/scripts/cert-check.py >> /var/log/curlyline-monitor.log 2>&1
-# Monthly backup of the database and configuration.
-30 3 1 * * root python3 /opt/curlyline/scripts/backup.py >> /var/log/curlyline-backup.log 2>&1
+# Nightly backup of the database and settings (14 kept in /opt/curlyline/backups).
+30 3 * * * root python3 /opt/curlyline/scripts/backup.py >> /var/log/curlyline-backup.log 2>&1

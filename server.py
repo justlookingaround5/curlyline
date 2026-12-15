@@ -1949,10 +1949,17 @@ async def onboard_phone(pid: str, request: Request, user=Depends(req_admin)):
         db.commit()
         apply_config(db)
         cfg = load_provision_config()
+        if "v2" in body and mac:
+            # Newer "V2" boxes need two extra settings; remember which boxes are V2.
+            v2 = {m.lower() for m in (cfg.get("v2_macs") or [])}
+            (v2.add if body.get("v2") else v2.discard)(mac)
+            if v2 != {m.lower() for m in (cfg.get("v2_macs") or [])}:
+                cfg["v2_macs"] = sorted(v2)
+                save_provision_config(cfg)
         base = cfg["provision_base_url"].rstrip("/")
         secure_url = f"{base}/{cfg['provision_token']}/"
         return {
-            "ok": True,
+            "ok": True, "v2": mac in {m.lower() for m in (cfg.get("v2_macs") or [])},
             "name": phone["name"], "mac": mac,
             "sip_password": new_sip, "admin_pw": new_admin,
             "current_box_login": cfg.get("default_admin_pw", ""),
