@@ -19,4 +19,16 @@ chk "box resync command available"    "grep -q '^\[grandstream-check-cfg\]' /etc
 chk "voice prompts installed"         "find /usr/share/asterisk/sounds -name 'curlyline-no-911.wav' | grep -q ."
 chk "firewall active"                 "ufw status | grep -q 'Status: active'"
 chk "app can write Asterisk config"   "sudo -u asterisk test -w /etc/asterisk"
+if grep -q '^CURLYLINE_LOCAL_NET=' $APP/config.env 2>/dev/null; then
+  # Home server: these need the internet to judge, so they warn instead of failing.
+  CFG_IP="$(sed -n 's/^CURLYLINE_PUBLIC_IP=//p' $APP/config.env)"; DOM="$(sed -n 's/^CURLYLINE_DOMAIN=//p' $APP/config.env)"
+  NOW_IP="$(curl -fsS -4 --max-time 8 https://api.ipify.org 2>/dev/null || true)"
+  DNS_IP="$(getent ahostsv4 "$DOM" 2>/dev/null | awk 'NR==1{print $1}')"
+  if [ -z "$NOW_IP" ]; then echo "  warn  could not look up this house's public address"
+  elif [ "$NOW_IP" = "$CFG_IP" ]; then ok "home public address is current ($CFG_IP)"
+  else echo "  warn  the house's public address changed ($CFG_IP -> $NOW_IP); scripts/home-ip.py fixes this within 5 minutes"; fi
+  if [ -n "$NOW_IP" ] && [ "$DNS_IP" = "$NOW_IP" ]; then ok "$DOM points at this house"
+  else echo "  warn  $DOM points at ${DNS_IP:-nothing}, not this house (${NOW_IP:-unknown}); boxes in other houses cannot reach this server"; fi
+  asterisk -rx 'pjsip show transport transport-udp' 2>/dev/null | grep -q "external_media_address *: *$CFG_IP" && ok "phone system knows its public address" || bad "phone system knows its public address"
+fi
 exit $FAIL

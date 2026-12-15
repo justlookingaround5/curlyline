@@ -304,6 +304,23 @@ class ApplyConfigRollback(unittest.TestCase):
         for bad in ("localhost", "10.0.0.1", "a b.com", "x.com/evil", "x.com:8080", ""):
             self.assertFalse(clpeer.valid_domain(bad), bad)
 
+    def test_home_server_tells_asterisk_its_public_address(self):
+        import clpeer
+        d = self.db
+        self.assertNotIn("external_media_address", cldialplan.gen_pjsip(d))      # cloud server: nothing added
+        d.execute("INSERT INTO peers (id, domain, name, status, sip_pass_in, sip_pass_out, api_key_in_hash, "
+                  "api_key_out, created) VALUES ('o','other.example.org','Other','active','a','b','h','k',0)")
+        clcore.LOCAL_NET = ["192.168.1.0/24"]
+        try:
+            pj = cldialplan.gen_pjsip(d)
+        finally:
+            clcore.LOCAL_NET = []
+            d.execute("DELETE FROM peers")
+        nat = "local_net=192.168.1.0/24\nexternal_media_address=203.0.113.10\nexternal_signaling_address=203.0.113.10\n"
+        for bind in ("bind=0.0.0.0\n", "bind=0.0.0.0:5091\n", "bind=0.0.0.0:35777\n", "bind=0.0.0.0:5092\n"):
+            self.assertIn(bind + nat, pj)
+        self.assertEqual(pj.count("external_media_address"), 4)
+
     def test_linked_server_cannot_ring_a_snoozed_phone(self):
         import clpeer
         d = self.db

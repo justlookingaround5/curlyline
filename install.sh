@@ -10,17 +10,24 @@
 # --email    address for Let's Encrypt expiry notices (optional)
 # --no-tls   skip Let's Encrypt (for testing without DNS). The web app is then plain HTTP
 #            and boxes cannot fetch configuration over HTTPS. Not for real use.
+# --home     this is a computer in a house, behind a home router (see docs/HOME-SERVER.md).
+#            Needs --domain with a name that follows your home address, such as a free
+#            DuckDNS name. Forward the ports listed in that guide to this computer first.
+# --duckdns-token   with --home and a duckdns.org name: keep that name pointed at your
+#            home address automatically.
 #
 # Safe to run again: it never overwrites an existing database or config.env.
 set -euo pipefail
 
-DOMAIN=""; IP=""; EMAIL=""; TLS=1
+DOMAIN=""; IP=""; EMAIL=""; TLS=1; HOME_MODE=0; DUCK=""; LOCAL_NET=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --domain) DOMAIN="$2"; shift 2;;
     --ip) IP="$2"; shift 2;;
     --email) EMAIL="$2"; shift 2;;
     --no-tls) TLS=0; shift;;
+    --home) HOME_MODE=1; shift;;
+    --duckdns-token) DUCK="$2"; shift 2;;
     *) echo "Unknown option: $1"; exit 1;;
   esac
 done
@@ -31,11 +38,25 @@ if [ -f "$APP/config.env" ]; then
   [ -n "$IP" ] || IP="$(sed -n 's/^CURLYLINE_PUBLIC_IP=//p' "$APP/config.env")"
   [ -n "$DOMAIN" ] || DOMAIN="$(sed -n 's/^CURLYLINE_DOMAIN=//p' "$APP/config.env")"
   grep -q '^CURLYLINE_APP_URL=http://' "$APP/config.env" && TLS=0
+  LOCAL_NET="$(sed -n 's/^CURLYLINE_LOCAL_NET=//p' "$APP/config.env")"
+  [ -z "$LOCAL_NET" ] || HOME_MODE=1
 fi
-[ -n "$IP" ] || IP="$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<=NF;i++) if($i=="src") print $(i+1)}')"
+LAN_IP="$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<=NF;i++) if($i=="src") print $(i+1)}')"
+if [ "$HOME_MODE" = 1 ]; then
+  [ -n "$DOMAIN" ] || { echo "A home server needs --domain with a name that follows your home address (a free duckdns.org name works). See docs/HOME-SERVER.md."; exit 1; }
+  [ -n "$IP" ] || IP="$(curl -fsS -4 --max-time 10 https://api.ipify.org || curl -fsS -4 --max-time 10 https://checkip.amazonaws.com || true)"
+  IP="$(echo "$IP" | tr -d '[:space:]')"
+  # The home network's address range, e.g. 192.168.1.0/24.
+  [ -n "$LOCAL_NET" ] || LOCAL_NET="$(python3 -c 'import ipaddress,sys; print(ipaddress.ip_interface(sys.argv[1]).network)' \
+    "$(ip -4 -o addr show | awk -v ip="$LAN_IP" '{split($4,a,"/"); if(a[1]==ip) print $4}' | head -1)")"
+  [ -n "$LOCAL_NET" ] || { echo "Could not work out the home network range."; exit 1; }
+  echo "Home server: this computer is $LAN_IP on $LOCAL_NET; the house's public address is $IP"
+fi
+[ -n "$IP" ] || IP="$LAN_IP"
 [ -n "$IP" ] || { echo "Could not detect the public IP; pass --ip."; exit 1; }
-case "$IP" in 10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|127.*)
-  echo "The detected address $IP is a private one. Pass this server's public address with --ip."; exit 1;; esac
+case "$IP" in 10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|127.*|100.6[4-9].*|100.[7-9][0-9].*|100.1[01][0-9].*|100.12[0-7].*)
+  echo "The address $IP is a private one, so nothing outside can reach this computer."
+  echo "On a cloud server, pass its public address with --ip. In a house, use --home (docs/HOME-SERVER.md)."; exit 1;; esac
 if [ -z "$DOMAIN" ]; then
   DOMAIN="$IP.sslip.io"
   echo "No --domain given: using the automatic name $DOMAIN"
@@ -62,6 +83,14 @@ fi
 if [ ! -f "$APP/config.env" ]; then
   printf 'CURLYLINE_PUBLIC_IP=%s\nCURLYLINE_DOMAIN=%s\n' "$IP" "$DOMAIN" > "$APP/config.env"
   [ "$TLS" = 1 ] || echo "CURLYLINE_APP_URL=http://app.$DOMAIN" >> "$APP/config.env"
+fi
+if [ "$HOME_MODE" = 1 ] && ! grep -q '^CURLYLINE_LOCAL_NET=' "$APP/config.env"; then
+  echo "CURLYLINE_LOCAL_NET=$LOCAL_NET" >> "$APP/config.env"
+fi
+if [ -n "$DUCK" ]; then
+  sed -i '/^CURLYLINE_DUCKDNS_TOKEN=/d' "$APP/config.env"; echo "CURLYLINE_DUCKDNS_TOKEN=$DUCK" >> "$APP/config.env"
+  # Point the name at this house now, so the certificate step below can succeed.
+  curl -fsS --max-time 15 "https://www.duckdns.org/update?domains=${DOMAIN%%.duckdns.org}&token=$DUCK&ip=$IP" >/dev/null || echo "Could not update DuckDNS; check the token."
 fi
 chown -R asterisk:asterisk "$APP"
 chmod 600 "$APP/config.env"
@@ -124,8 +153,19 @@ rm -f /etc/nginx/sites-enabled/default
 nginx -t -q && systemctl reload nginx
 if [ "$TLS" = 1 ]; then
   if [ -n "$EMAIL" ]; then CB_EMAIL="-m $EMAIL"; else CB_EMAIL="--register-unsafely-without-email"; fi
-  certbot --nginx --non-interactive --agree-tos $CB_EMAIL --redirect \
-    -d "$DOMAIN" -d "www.$DOMAIN" -d "app.$DOMAIN" -d "provision.$DOMAIN"
+  if ! certbot --nginx --non-interactive --agree-tos $CB_EMAIL --redirect \
+    -d "$DOMAIN" -d "www.$DOMAIN" -d "app.$DOMAIN" -d "provision.$DOMAIN"; then
+    echo
+    echo "Could not get a security certificate for $DOMAIN."
+    if [ "$HOME_MODE" = 1 ]; then
+      echo "On a home server this nearly always means ports 80 and 443 are not forwarded from your"
+      echo "router to this computer ($LAN_IP), or $DOMAIN does not point at your home address ($IP)."
+      echo "Fix that (docs/HOME-SERVER.md), then run this installer again."
+    else
+      echo "Check that $DOMAIN, www, app and provision all point at $IP, then run this installer again."
+    fi
+    exit 1
+  fi
   sed "s/__DOMAIN__/$DOMAIN/" "$APP/deploy/certbot-deploy-hook.sh" > /etc/letsencrypt/renewal-hooks/deploy/curlyline-asterisk-tls.sh
   chmod +x /etc/letsencrypt/renewal-hooks/deploy/curlyline-asterisk-tls.sh
   /etc/letsencrypt/renewal-hooks/deploy/curlyline-asterisk-tls.sh
@@ -133,6 +173,9 @@ fi
 
 say "Scheduled jobs and box syslog"
 [ -f /etc/cron.d/curlyline ] || sed "s/example\.com/$DOMAIN/" "$APP/deploy/cron.sample" > /etc/cron.d/curlyline
+if [ "$HOME_MODE" = 1 ] && ! grep -q home-ip.py /etc/cron.d/curlyline; then
+  printf '# Home server: follow changes to the house public address.\n*/5 * * * * root python3 /opt/curlyline/scripts/home-ip.py >> /var/log/curlyline-monitor.log 2>&1\n' >> /etc/cron.d/curlyline
+fi
 # Older installs backed up monthly; make it nightly.
 sed -i "s|^30 3 1 \* \* root python3 /opt/curlyline/scripts/backup.py|30 3 * * * root python3 /opt/curlyline/scripts/backup.py|" /etc/cron.d/curlyline
 cp "$APP/deploy/rsyslog-ata.conf" /etc/rsyslog.d/40-curlyline-atas.conf
