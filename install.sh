@@ -135,8 +135,9 @@ fi
 rm -f "$TMPLOGIN.err"; chmod 600 "$APP/data/curlyline.db" 2>/dev/null || true
 
 say "Firewall"
-SSHPORT="$(sshd -T 2>/dev/null | awk '$1=="port"{print $2; exit}')"
-[ -n "$SSHPORT" ] && [ "$SSHPORT" != 22 ] && ufw allow "$SSHPORT/tcp" >/dev/null   # never lock out a server whose SSH is on another port
+# Never lock out a server whose SSH is on another port.
+SSHPORT="$( (sshd -T 2>/dev/null || true) | awk '$1=="port"{print $2}' | head -1)"
+if [ -n "$SSHPORT" ] && [ "$SSHPORT" != 22 ]; then ufw allow "$SSHPORT/tcp" >/dev/null; fi
 for r in 22/tcp 80/tcp 443/tcp 5060/udp 5091/tcp 5092/tcp 35777/udp 10000:20000/udp 514/udp; do ufw allow "$r" >/dev/null; done
 ufw --force enable >/dev/null
 
