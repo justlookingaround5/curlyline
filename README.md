@@ -1,6 +1,10 @@
 # CurlyLine
 
-A private phone network for kids and family. Each house gets an ordinary corded or cordless phone plugged into a small adapter box. Kids can call only the people their parents have approved, by dialing a three-digit extension. Parents manage everything from a web app.
+**A landline for kids, that you run yourself.** Each house gets an ordinary corded or cordless home phone plugged into a small adapter box. Kids pick it up and dial a three-digit number to reach cousins, grandparents and friends. They can call, and be called by, only the people their parents have approved. There is no screen, no texting, no apps and no strangers.
+
+Parents get a simple web app: approve who can call whom, set quiet hours, and silence a phone for the evening. One person runs a small server (about $5 a month, or a mini computer at home) that connects the houses. Calls between houses are free.
+
+If you have seen kids' landline services such as Tin Can, this is the same idea as a free, open-source, do-it-yourself project: you own the server, the phones and the data, and you do the setup. CurlyLine is not affiliated with Tin Can or any other company.
 
 This is the code behind one family's working system, published as a **reference implementation**.
 
