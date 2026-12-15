@@ -1,5 +1,6 @@
 /var/log/curlyline-atas.log {
   weekly
+  maxsize 20M
   rotate 8
   compress
   missingok

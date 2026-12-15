@@ -7,9 +7,12 @@ Type=simple
 User=asterisk
 Group=asterisk
 NoNewPrivileges=true
+# Files the app creates (database, Asterisk config) hold passwords: owner-only.
+UMask=0077
 WorkingDirectory=/opt/curlyline
 EnvironmentFile=/opt/curlyline/config.env
-ExecStart=/usr/bin/python3 -m uvicorn server:app --host 127.0.0.1 --port 8080
+# No access log: box-settings addresses contain a secret and must not land in the journal.
+ExecStart=/usr/bin/python3 -m uvicorn server:app --host 127.0.0.1 --port 8080 --no-access-log
 Restart=always
 RestartSec=5
 

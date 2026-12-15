@@ -165,7 +165,7 @@ sqlite3 /opt/curlyline/data/curlyline.db "UPDATE pstn_config SET enabled=1, inbo
   outbound_enabled=0, did='+15555550100', sip_user='YOUR_USER', sip_password='YOUR_PASSWORD',
   sip_domain='sip.telnyx.com' WHERE id=1"
 cd /opt/curlyline && set -a && . ./config.env && set +a && \
-  python3 -c "import server; db=server.get_db(); server.apply_config(db)"
+  sudo -u asterisk env $(cat /opt/curlyline/config.env | xargs) python3 -c "import server; db=server.get_db(); server.apply_config(db)"
 ```
 
 - **Inbound:** only numbers on the approved list are answered. Parents add numbers in the app and choose which phones each number may ring. Everyone else is rejected.
@@ -179,7 +179,7 @@ cd /opt/curlyline && set -a && . ./config.env && set +a && \
 |---|---|
 | Is a box online? | `python3 scripts/check-box.py <ext>` |
 | Reset someone's app password | `python3 scripts/reset-password.py <username>` |
-| Regenerate and reload the phone configuration | `python3 -c "import server; db=server.get_db(); server.apply_config(db)"` |
+| Regenerate and reload the phone configuration | `cd /opt/curlyline && sudo -u asterisk env $(cat config.env \| xargs) python3 -c "import server; db=server.get_db(); server.apply_config(db)"` (never as root) |
 | Back up now | `python3 scripts/backup.py` |
 | Run the tests | `python3 -m unittest discover -s tests` |
 

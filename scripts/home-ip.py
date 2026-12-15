@@ -16,6 +16,7 @@ from pathlib import Path
 APP = Path("/opt/curlyline")
 ENV = APP / "config.env"
 PENDING = APP / "data" / "address-change-pending"
+DNS_PENDING = APP / "data" / "dns-update-pending"    # kept until the name really points at the new address
 
 
 def log(msg):
@@ -60,15 +61,22 @@ def main():
         ENV.write_text(re.sub(r"(?m)^CURLYLINE_PUBLIC_IP=.*$", f"CURLYLINE_PUBLIC_IP={now}", ENV.read_text()))
         domain, token = env.get("CURLYLINE_DOMAIN", ""), env.get("CURLYLINE_DUCKDNS_TOKEN", "")
         if token and domain.endswith(".duckdns.org"):
-            try:
-                name = domain[: -len(".duckdns.org")]
-                r = urllib.request.urlopen(f"https://www.duckdns.org/update?domains={name}&token={token}&ip={now}", timeout=15).read().decode()
-                log(f"DuckDNS update: {r.strip()}")
-            except Exception as e:
-                log(f"DuckDNS update failed: {e}")
+            DNS_PENDING.write_text(now)
         else:
             log(f"make sure {domain} now points at {now} (no DuckDNS token configured)")
         PENDING.write_text(now)
+    if DNS_PENDING.exists():
+        # Tried on every run until DuckDNS answers OK: one failed call must not leave the
+        # name pointing at the old address for good.
+        domain, token = env.get("CURLYLINE_DOMAIN", ""), env.get("CURLYLINE_DUCKDNS_TOKEN", "")
+        try:
+            name = domain[: -len(".duckdns.org")]
+            r = urllib.request.urlopen(f"https://www.duckdns.org/update?domains={name}&token={token}&ip={now}", timeout=15).read().decode().strip()
+            log(f"DuckDNS update: {r}")
+            if r.startswith("OK"):
+                DNS_PENDING.unlink()
+        except Exception as e:
+            log(f"DuckDNS update failed, will retry: {e}")
     if not PENDING.exists():
         return 0
     if calls_in_progress():

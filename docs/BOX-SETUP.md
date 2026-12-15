@@ -13,7 +13,7 @@ The app then shows the values to type into the box, including the **Config Serve
 For a phone that already exists, use Boxes, Onboard (or Re-provision), or on the server:
 
 ```
-python3 scripts/onboard-box.py <ext> <mac>
+sudo python3 /opt/curlyline/scripts/onboard-box.py <ext> <mac>
 ```
 
 ## 2. Point the box at the server
@@ -41,7 +41,7 @@ It should report the box as registered. The admin app's Boxes tab shows when the
 Then prove that remote changes reach the box before it leaves your house:
 
 1. Change something harmless on the server, such as the phone's name.
-2. Trigger a pull from the admin app, or wait for the box's own timer.
+2. Wait for the box's own timer (once a day), or restart the box to make it check now.
 3. Confirm the pull shows up in the Boxes tab.
 
 A box that has not been seen pulling a change on its own is a box you may have to drive to.

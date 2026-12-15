@@ -264,7 +264,7 @@ class ApplyConfigRollback(unittest.TestCase):
         d = self.db
         d.execute("INSERT INTO peers (id, domain, name, status, sip_pass_in, sip_pass_out, api_key_in_hash, "
                   "api_key_out, created) VALUES ('other-example-org','other.example.org','Other','active',"
-                  "'IN-SECRET','OUT-SECRET','h','k',0)")
+                  "'IN-SECRET-0123456789abcd','OUT-SECRET-0123456789abc','h','k',0)")
         d.execute("INSERT INTO peers (id, domain, name, status, created) VALUES ('p2','pending.example.org','P','pending',0)")
         # 111 <-> their 444 is approved; 777 -> their 444 is only requested.
         d.execute("INSERT INTO peer_connections VALUES ('111','other-example-org','444','Far Kid','active','x',0)")
@@ -280,8 +280,8 @@ class ApplyConfigRollback(unittest.TestCase):
         self.assertIn("[transport-peer]\ntype=transport\nprotocol=tls\nbind=0.0.0.0:5092", pj)
         self.assertIn("verify_server=yes", pj)
         self.assertIn("[peer-other-example-org]\ntype=endpoint\ntransport=transport-peer\ncontext=curlyline-peer-other-example-org", pj)
-        self.assertIn("username=other-example-org\npassword=IN-SECRET", pj)
-        self.assertIn("username=example-com\npassword=OUT-SECRET", pj)
+        self.assertIn("username=other-example-org\npassword=IN-SECRET-0123456789abcd\n", pj)
+        self.assertIn("username=example-com\npassword=OUT-SECRET-0123456789abc\n", pj)
         self.assertIn("contact=sip:other.example.org:5092\\;transport=tls", pj)
         self.assertNotIn("pending.example.org", pj)
         self.assertNotIn("from_user", pj.split("[transport-peer]")[1])
@@ -311,7 +311,7 @@ class ApplyConfigRollback(unittest.TestCase):
         d = self.db
         self.assertNotIn("external_media_address", cldialplan.gen_pjsip(d))      # cloud server: nothing added
         d.execute("INSERT INTO peers (id, domain, name, status, sip_pass_in, sip_pass_out, api_key_in_hash, "
-                  "api_key_out, created) VALUES ('o','other.example.org','Other','active','a','b','h','k',0)")
+                  "api_key_out, created) VALUES ('o','other.example.org','Other','active','a-0123456789-0123456789','b-0123456789-0123456789','h','k',0)")
         clcore.LOCAL_NET = ["192.168.1.0/24"]
         try:
             pj = cldialplan.gen_pjsip(d)
@@ -327,7 +327,7 @@ class ApplyConfigRollback(unittest.TestCase):
         import clpeer
         d = self.db
         d.execute("INSERT INTO peers (id, domain, name, status, sip_pass_in, sip_pass_out, api_key_in_hash, "
-                  "api_key_out, created) VALUES ('o','other.example.org','Other','active','a','b','h','k',0)")
+                  "api_key_out, created) VALUES ('o','other.example.org','Other','active','a-0123456789-0123456789','b-0123456789-0123456789','h','k',0)")
         d.execute("INSERT INTO peer_connections VALUES ('111','o','444','Far Kid','active','x',0)")
         d.execute("INSERT INTO peer_phones VALUES ('801','o','444','Far Kid',0)")
         try:
@@ -413,19 +413,18 @@ class CoreHelpers(unittest.TestCase):
         self.assertNotIn(("998", "111"), rows)
         self.assertEqual(self.db.execute("SELECT count(*) FROM connections WHERE phone_a > phone_b").fetchone()[0], 0)
 
-    def test_sessions_hashed_with_legacy_upgrade(self):
+    def test_sessions_hashed_and_stored_value_is_not_a_login(self):
         tok = clcore.new_session(self.db, "pat")
         stored = self.db.execute("SELECT token FROM sessions WHERE username='pat'").fetchone()[0]
         self.assertNotEqual(stored, tok)
         self.assertEqual(stored, clcore.token_hash(tok))
         self.assertEqual(clcore.find_session(self.db, tok)["username"], "pat")
         self.assertIsNone(clcore.find_session(self.db, "nope"))
-        # a pre-hashing plaintext row keeps working and is re-keyed on first use
+        # the stored value itself is NOT a login: a leaked database must not yield sessions
+        self.assertIsNone(clcore.find_session(self.db, stored))
         self.db.execute("INSERT INTO sessions (token, username, created, last_used) VALUES ('legacyRAW','admin',1,1)")
         self.db.commit()
-        self.assertEqual(clcore.find_session(self.db, "legacyRAW")["username"], "admin")
-        self.assertIsNone(self.db.execute("SELECT 1 FROM sessions WHERE token='legacyRAW'").fetchone())
-        self.assertEqual(clcore.find_session(self.db, "legacyRAW")["username"], "admin")
+        self.assertIsNone(clcore.find_session(self.db, "legacyRAW"))
         clcore.delete_session(self.db, tok)
         self.db.commit()
         self.assertIsNone(clcore.find_session(self.db, tok))
@@ -547,6 +546,93 @@ def load_tests(loader, tests, pattern):
     return tests
 
 
+
+
+class ReviewFixes(unittest.TestCase):
+    """One test per confirmed finding from the December 2026 security and correctness review."""
+
+    def setUp(self):
+        self.db = clcore.get_db()
+
+    def tearDown(self):
+        for t in ("peers", "peer_connections", "peer_phones"):
+            self.db.execute(f"DELETE FROM {t}")
+        self.db.commit()
+
+    def _peer(self, pid="o", pw_out="b-0123456789-0123456789"):
+        self.db.execute("INSERT INTO peers (id, domain, name, status, sip_pass_in, sip_pass_out, api_key_in_hash, "
+                        "api_key_out, created) VALUES (?,?,?,?,?,?,?,?,0)",
+                        (pid, "other.example.org", "Other", "active", "a-0123456789-0123456789", pw_out, "h", "k"))
+
+    def test_link_credentials_cannot_carry_config(self):
+        import clpeer
+        evil = "x" * 24 + "\n\n[zz]\ntype=endpoint\ncontext=curlyline-gated\n"
+        self.assertFalse(clpeer.valid_cred(evil))
+        self.assertFalse(clpeer.valid_cred("x" * 24 + "\n"))
+        self.assertFalse(clpeer.valid_cred("short"))
+        self.assertTrue(clpeer.valid_cred("A-b_0123456789abcdefghij"))
+        # Even if one reached the database, the generator must not write it.
+        self._peer(pw_out=evil)
+        pj = cldialplan.gen_pjsip(self.db)
+        self.assertNotIn("[zz]", pj)
+        self.assertNotIn("curlyline-gated", pj)
+
+    def test_removing_most_phones_on_purpose_is_not_rolled_back(self):
+        import tempfile as _t, pathlib as _p
+        d = _p.Path(_t.mkdtemp()); live, good = d / "pjsip.conf", d / "pjsip.last-good"
+        live.write_text("NEW"); good.write_text("OLD")
+        counts = iter([3, 1])                      # 3 loaded before, 1 after: a family left
+        old = cldialplan.acmd
+        cldialplan.acmd = lambda c: "ok"
+        try:
+            cldialplan._guarded_reload("pjsip", live, "pjsip reload", lambda: next(counts), good, expected=1)
+            self.assertEqual(live.read_text(), "NEW")
+            counts = iter([3, 0])                  # but loading nothing of an expected 3 still is
+            cldialplan._guarded_reload("pjsip", live, "pjsip reload", lambda: next(counts), good, expected=3)
+            self.assertEqual(live.read_text(), "OLD")
+        finally:
+            cldialplan.acmd = old
+
+    def test_names_that_differ_only_in_punctuation(self):
+        import clpeer
+        self.assertEqual(clpeer.slug("a.b.org"), clpeer.slug("a-b.org"))     # why a clash must be refused, not replaced
+        self.assertFalse(clpeer.valid_domain("evil.example.com\n"))
+        self.assertIsNone(clpeer._EXT_RE.match("123\n"))
+
+    def test_deleted_phone_takes_its_cross_server_approvals_with_it(self):
+        import clpeer
+        self._peer()
+        self.db.execute("INSERT INTO peer_connections VALUES ('111','o','444','Far Kid','active','x',0)")
+        self.db.execute("INSERT INTO peer_phones VALUES ('801','o','444','Far Kid',0)")
+        clpeer.forget_phone(self.db, "111")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM peer_connections").fetchone()[0], 0)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM peer_phones").fetchone()[0], 0)
+
+    def test_linked_server_never_reaches_a_cell_forward_number(self):
+        import clpeer
+        self._peer()
+        fwd = self.db.execute("SELECT ext FROM pstn_forward LIMIT 1").fetchone()[0]
+        self.db.execute("INSERT INTO peer_connections VALUES (?,'o','444','Far Kid','active','x',0)", (fwd,))
+        self.db.execute("INSERT INTO peer_phones VALUES ('801','o','444','Far Kid',0)")
+        lines = clpeer.gen_peers_dialplan(self.db, {fwd: True})
+        self.assertIn(f"exten => {fwd},1,Hangup(21)", lines)
+        self.assertFalse([x for x in lines if f"{fwd}-ok" in x])
+
+    def test_alias_numbers_are_not_reused_for_contacts_or_blocks(self):
+        import clpstn
+        self._peer()
+        self.db.execute("INSERT INTO peer_phones VALUES ('800','o','444','Far Kid',0)")
+        self.assertIn("800", clpstn.alias_exts(self.db))
+        self.assertNotIn(clpstn.next_free_block(self.db), range(80, 90))
+
+    def test_plus_one_numbers_outside_us_and_canada_are_refused(self):
+        import clpstn
+        from fastapi import HTTPException
+        for bad in ("8765550123", "18095550123", "\u0662\u0662\u0662\u0662\u0662\u0662\u0662\u0662\u0662\u0662"):
+            with self.assertRaises(HTTPException):
+                clpstn.normalize_cell(bad)
+        self.assertEqual(clpstn.normalize_cell("(616) 555-0125"), "+16165550125")
+        self.assertIn("876", cldialplan.gen_extensions(self.db))      # and dial-9 screens them too
 
 class AlertsAndFirstRun(unittest.TestCase):
     def test_alert_settings_validate_and_roundtrip(self):

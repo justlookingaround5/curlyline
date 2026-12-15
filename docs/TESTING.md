@@ -4,7 +4,7 @@ Last full run: December 2026.
 
 ## Automated tests
 
-`python3 -m unittest discover -s tests` runs 33 tests with no Asterisk and no network. They cover:
+`python3 -m unittest discover -s tests` runs the unit tests with no Asterisk and no network. They cover:
 
 - The generated Asterisk configuration, compared against snapshot files.
 - Permission rules in the dial plan: who may call whom, quiet hours, and that post-permission entry points cannot be dialed directly by a phone.
@@ -44,6 +44,7 @@ Every change to the repository is tested on GitHub on fresh Ubuntu 24.04 machine
 - a backup is made, the phone is deleted, the backup is restored and the phone is back
 - an update from the repository installs and passes the health check
 - a deliberately broken update is refused and the previous code is put back
+- the program files belong to root and the app's own account cannot change them; an update keeps it that way and patches an older web server config
 - the uninstall command removes the app and saves a final backup, and a fresh install restored from that backup has the phone again
 
 These machines have no public name, so certificates are skipped there. Certificates with the automatic name were tested by hand on real servers.
@@ -69,7 +70,7 @@ Not tested: more than two servers, servers behind home routers, audio quality ov
 
 - **A physical Grandstream box against a new server.** Registration and calls were proven with software phones. The box configuration template itself is the one in daily use on the original system.
 - **The SIP trunk** (calls to and from regular phone numbers). In daily use on the original system only.
-- **Alert email.** It needs your own Google OAuth credentials.
+- **Alert delivery.** Saving, validation and a failing route are tested. A real push notification or email has not been sent by the author; use the Send a test button.
 - **fail2ban actually banning an attacker.** The jail loads and watches the right log.
 - **Certificate renewal.** The renewal hook was run once by hand, not by a real renewal.
 - **Anything other than Ubuntu 24.04 with Asterisk 20.**
@@ -77,3 +78,24 @@ Not tested: more than two servers, servers behind home routers, audio quality ov
 ## In daily use
 
 The original system has run since mid-2026 with several houses, both hardware generations of the HT80x, cable, fiber and cellular home internet, and a Telnyx trunk.
+
+## Independent review (December 2026)
+
+Three reviewers that had not seen the code before read it in full: two for security, one for bugs. They confirmed these and each now has a test:
+
+- a linked server could add its own settings to the phone system through its link password
+- a second server with a look-alike name could replace an existing link and keep its approvals
+- a deleted phone kept its approvals with other servers, and a reused number inherited them
+- the stored form of a login session worked as a login, so a leaked backup gave access
+- removing most of the phones at once was undone by the safety rollback, permanently
+- scheduled jobs ran as root from files the web app's account could rewrite
+- box settings were also served on the app's web name, without the request limit
+
+Reported and not changed, so you know the limits:
+
+- **One shared secret for box settings.** Every box collects its settings from an address containing the same secret. Someone who knows it and can guess another box's serial number can read that phone's password. Per-box secrets are the fix and are not built.
+- **A linked server is identified partly by its DNS name.** A hostile linked server could point its name at another address to disrupt that address's registration. Link only with people you trust.
+- **Welcome links are used by opening them.** A messaging app that previews links can use one up before the parent does. Send them in a way that does not preview, or reset the password instead.
+- **The box-log port (514) is open to the internet.** The log is now size-capped; the port is still open.
+- **A failed update restores the program files only**, not the web server or service settings the new version changed.
+- **Updates trust the tip of the main branch** of the repository you install from.

@@ -9,6 +9,7 @@ import shutil
 import threading
 import clcore
 import clpeer
+from clpstn import NON_US_CA_AREA_CODES
 from clcore import (
     DEFAULT_TZ,
     EXTENSIONS_CONF,
@@ -209,6 +210,8 @@ def gen_extensions(db):
             ac = 1 if pat == "_9NXXNXXXXXX" else 2  # digits before the area code (9 vs 91)
             lines.append(f'exten => {pat},n(dialout),GotoIf($["${{EXTEN:{ac}:3}}" = "911"]?no911)')
             lines.append(f'exten => {pat},n,GotoIf($["${{EXTEN:{ac}:3}}" = "900" | "${{EXTEN:{ac + 3}:3}}" = "976"]?premium)')
+            # +1 area codes outside the US and Canada bill as international: refuse them too.
+            lines.append(f'exten => {pat},n,GotoIf($[${{REGEX("{"|".join(sorted(NON_US_CA_AREA_CODES))}" ${{EXTEN:{ac}:3}})}}]?premium)')
             lines.append(f"exten => {pat},n,Set(CALLERID(num)={pstn_did})")
             lines.append(f"exten => {pat},n,Dial(PJSIP/{tail}@telnyx,60)")
             lines.append(f'exten => {pat},n,GotoIf($["${{DIALSTATUS}}" = "CONGESTION" | "${{DIALSTATUS}}" = "BUSY" | "${{DIALSTATUS}}" = "CHANUNAVAIL"]?busy)')
@@ -473,7 +476,7 @@ def _endpoint_count():
     # this check protects, and unlinking the only peer must not look like a collapse.
     return len(re.findall(r"^\s*Endpoint:\s+(?!peer-|telnyx|<)\S+", out, re.M))
 
-def _guarded_reload(kind, path, reload_cmd, count_fn, last_good):
+def _guarded_reload(kind, path, reload_cmd, count_fn, last_good, expected=None):
     """1.3: reload, then compare what Asterisk actually loaded against what it had before.
     A drop of more than half means the generator shipped a near-empty plan to every family
     at once; put the previous file back and reload again. Returns True when the reload
@@ -483,8 +486,12 @@ def _guarded_reload(kind, path, reload_cmd, count_fn, last_good):
     if out.startswith("Error:"):
         return True
     after = count_fn()
-    if before and after is not None and after < before * 0.5:
-        msg = f"{kind} reload shrank the live config from {before} to {after}"
+    # When the caller knows how many entries the NEW file holds, judge the reload against that:
+    # removing most of the phones on purpose (a family leaving, a restore) is not a collapse,
+    # and treating it as one would restore the old file on every later change, forever.
+    baseline = before if expected is None else expected
+    if baseline and after is not None and after < baseline * 0.5:
+        msg = f"{kind} reload left {after} loaded where {baseline} were expected (was {before})"
         try:
             if last_good.exists():
                 shutil.copyfile(str(last_good), str(path))
@@ -508,7 +515,9 @@ def _live_has_phones():
     except Exception:
         return True   # unreadable: assume a live fleet and stay cautious
 
-def apply_config(db, allow_empty=False):
+def apply_config(db, allow_empty=False, emptied=False):
+    # emptied: the caller has just deliberately removed the last phone, so an endpoint-free
+    # file is the correct result and the previous phone must not stay registered.
     # allow_empty lets a server with no phones yet write its configuration (first-time setup,
     # and linking or unlinking another server before any phone exists). It is ignored once the
     # live file has phone endpoints, so it can never de-register a working fleet.
@@ -525,7 +534,7 @@ def apply_config(db, allow_empty=False):
             return
         # Safety floor: never install a near-empty pjsip.conf. If a DB read ever returns empty
         # mid-regen, writing TRANSPORT_HEADER-only + reloading would DE-REGISTER the whole fleet.
-        if "type=endpoint" not in new_pjsip and not (allow_empty and not _live_has_phones()):
+        if "type=endpoint" not in new_pjsip and not emptied and not (allow_empty and not _live_has_phones()):
             print("apply_config ABORT: generated pjsip.conf has no endpoints — refusing to de-register the fleet", flush=True)
             return
         # Reload ONLY the subsystem whose file actually changed (snooze/quiet/connection edits
@@ -533,7 +542,9 @@ def apply_config(db, allow_empty=False):
         p_changed = _atomic_write_if_changed(PJSIP_CONF, new_pjsip, LAST_GOOD_PJSIP)
         e_changed = _atomic_write_if_changed(EXTENSIONS_CONF, new_ext, LAST_GOOD_EXT)
         if p_changed or _reload_pending["pjsip"]:
-            _reload_pending["pjsip"] = _guarded_reload("pjsip", PJSIP_CONF, "pjsip reload", _endpoint_count, LAST_GOOD_PJSIP)
+            _reload_pending["pjsip"] = _guarded_reload(
+                "pjsip", PJSIP_CONF, "pjsip reload", _endpoint_count, LAST_GOOD_PJSIP,
+                expected=len(re.findall(r"^context=curlyline$", new_pjsip, re.M)))
         if e_changed or _reload_pending["ext"]:
             # Fire-and-forget was a silent-desync trap: a reload that timed out left the file,
             # the DB and the UI all saying "approved" while the running dialplan still rejected

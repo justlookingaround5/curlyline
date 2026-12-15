@@ -205,6 +205,8 @@ def snooze_checker():
             pass
 
 import clalert  # noqa: E402
+from clpstn import alias_exts  # noqa: E402
+from clpeer import forget_phone as clpeer_forget_phone  # noqa: E402
 clalert.register(app, req_admin)
 
 # Created by scripts/init-db.py; present until the installer-made admin password is replaced.
@@ -316,6 +318,9 @@ class FamilyReq(BaseModel):
 # ============================================================
 PASSWORD_MIN = 8
 
+_DUMMY_HASH = hp(secrets.token_urlsafe(16))
+
+
 @app.post("/api/login")
 def login(req: LoginReq, request: Request):
     ip = _client_ip(request)
@@ -324,6 +329,8 @@ def login(req: LoginReq, request: Request):
     db = get_db()
     try:
         user = db.execute("SELECT * FROM users WHERE username=?", (req.username,)).fetchone()
+        if not user:
+            verify_pw(req.password, _DUMMY_HASH)     # same work either way: timing must not reveal usernames
         if not user or not verify_pw(req.password, user["password_hash"]):
             _rl_fail(ip)
             raise HTTPException(401, "Invalid credentials")
@@ -445,6 +452,7 @@ def list_phones(user=Depends(get_user)):
             for pid in list(visible):
                 visible.update(get_connected_phones(db, pid))
             rows = [r for r in (db.execute("SELECT * FROM phones WHERE id=?", (pid,)).fetchone() for pid in visible) if r]
+        _v2_macs = {m.lower() for m in (load_provision_config().get("v2_macs") or [])} if is_admin else set()
         phones = []
         for p in rows:
             d = {"id": p["id"], "name": p["name"], "status": live.get(p["id"], "offline"),
@@ -455,6 +463,7 @@ def list_phones(user=Depends(get_user)):
                 # 17 on screen at once, and it leaked into demos/screenshots). Reveal one on
                 # demand via GET /api/phones/{pid}/secret.
                 d["mac"] = p["mac"] or ""
+                d["v2"] = (p["mac"] or "").lower() in _v2_macs
                 d["webrtc"] = bool(p["webrtc"])
                 d["last_provisioned"] = (p["last_provisioned"] if "last_provisioned" in keys else 0) or 0
                 d["provision_secure"] = bool(p["provision_secure"]) if "provision_secure" in keys else False
@@ -473,8 +482,13 @@ def add_phone(phone: PhoneReq, user=Depends(req_admin)):
         existing = db.execute("SELECT id FROM phones WHERE id=?", (phone.id,)).fetchone()
         if existing:
             raise HTTPException(400, "Extension already exists")
-        if not (phone.id.isdigit() and len(phone.id) == 3):
+        if not re.fullmatch(r"[0-9]{3}", phone.id or ""):
             raise HTTPException(400, "Extension must be 3 digits")
+        if phone.id in ("911", "933", "999") or phone.id in alias_exts(db):
+            raise HTTPException(400, "That extension number is reserved or already in use")
+        # The SIP password guards a child's line against the open internet: never accept a weak one.
+        if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", phone.sip_password or ""):
+            phone.sip_password = gen_sip_secret()
         # Ext blocks: a 2-digit prefix (11x, 22x, 77x…) belongs to at most one family.
         # The namespace is otherwise free-text and has already collided once.
         owner = db.execute(
@@ -483,6 +497,8 @@ def add_phone(phone: PhoneReq, user=Depends(req_admin)):
         if owner and phone.family_id and owner["family_id"] != phone.family_id:
             raise HTTPException(400, f"Extension block {phone.id[:2]}x belongs to family '{owner['family_id']}' — pick a free block")
         mac = phone.mac.lower().replace(":", "").replace("-", "").strip()
+        if mac and not re.fullmatch(r"[0-9a-f]{12}", mac):
+            raise HTTPException(400, "The box serial (MAC) must be 12 characters, 0-9 and A-F")
         tport = _norm_transport(phone.sip_transport)
         db.execute(
             "INSERT INTO phones (id, name, sip_password, mac, webrtc, family_id, type, admin_pw, sip_transport) VALUES (?,?,?,?,?,?,?,?,?)",
@@ -528,8 +544,9 @@ def del_phone(pid: str, user=Depends(req_admin)):
         # A deleted ext must also come off every whitelist grant — this table was the one
         # place del_phone never cleaned, and freed ext blocks get reused.
         purge_ext_from_whitelist(db, [pid])
+        clpeer_forget_phone(db, pid)
         db.commit()
-        apply_config(db)
+        apply_config(db, emptied=not db.execute("SELECT 1 FROM phones LIMIT 1").fetchone())
         return {"ok": True}
     finally:
         db.close()
@@ -734,12 +751,13 @@ def approve_connection(req: ConnectionReq, user=Depends(get_user)):
         # Family-scoped double-opt-in: you may approve only a request that came from a
         # DIFFERENT family (and only if one of your phones is in the connection). Phone-only
         # scoping let a newly-onboarded family approve its own outgoing request.
-        in_conn = any(pid in [conn["phone_a"], conn["phone_b"]] for pid in user_phones)
+        approver_family = get_user_family_id(user)
+        fam_phones = set(get_family_phone_ids(db, approver_family)) if approver_family else set(user_phones)
+        in_conn = bool(fam_phones & {conn["phone_a"], conn["phone_b"]})
         rrow = db.execute("SELECT family_id FROM phones WHERE id=?", (conn["requested_by"],)).fetchone()
         requester_family = rrow["family_id"] if rrow else None
-        approver_family = get_user_family_id(user)
         same_family = bool(requester_family) and bool(approver_family) and requester_family == approver_family
-        is_requester = any(pid == conn["requested_by"] for pid in user_phones)
+        is_requester = (not requester_family) and any(pid == conn["requested_by"] for pid in user_phones)
         if not in_conn or same_family or is_requester:
             raise HTTPException(403, "You cannot approve your own family's request")
         db.execute(
@@ -1253,6 +1271,7 @@ def del_contact(ext: str, user=Depends(get_user)):
         db.execute("DELETE FROM quiet_hours WHERE phone_id=?", (ext,))
         db.execute("DELETE FROM snooze WHERE phone_id=?", (ext,))
         purge_ext_from_whitelist(db, [ext])
+        clpeer_forget_phone(db, ext)
         row = db.execute("SELECT allowed_exts FROM pstn_whitelist WHERE cell=?", (f["cell"],)).fetchone()
         if row:
             live = wl_live_exts(db, row["allowed_exts"])
@@ -1361,9 +1380,11 @@ def update_qh(qh: QHReq, user=Depends(get_user)):
         # SECURITY: start/end are interpolated verbatim into the shared dialplan (GotoIfTime).
         # Enforce strict HH:MM so a newline can't inject a trunk-dialing exten that bypasses the
         # connection gate (mirrors the ZoneInfo() timezone guard on the family-tz path).
-        _HHMM = re.compile(r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
-        if not _HHMM.match(qh.start or "") or not _HHMM.match(qh.end or ""):
+        _HHMM = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")
+        if not _HHMM.fullmatch(qh.start or "") or not _HHMM.fullmatch(qh.end or ""):
             raise HTTPException(400, "Quiet-hours times must be HH:MM (24-hour)")
+        if qh.enabled and qh.start == qh.end:
+            raise HTTPException(400, "Quiet hours need a start and an end that differ")
         db.execute(
             "UPDATE quiet_hours SET enabled=?, start=?, end=? WHERE phone_id=?",
             (1 if qh.enabled else 0, qh.start, qh.end, qh.phone_id)
@@ -1436,6 +1457,7 @@ def del_user(username: str, user=Depends(req_admin)):
         db.execute("DELETE FROM users WHERE username=?", (username,))
         db.execute("DELETE FROM user_phones WHERE username=?", (username,))
         db.execute("DELETE FROM sessions WHERE username=?", (username,))
+        db.execute("DELETE FROM welcome_links WHERE username=?", (username,))
         db.commit()
         return {"ok": True}
     finally:
@@ -1454,6 +1476,7 @@ def reset_user_password(username: str, user=Depends(req_admin)):
         temp_pw = gen_admin_pw()
         db.execute("UPDATE users SET password_hash=? WHERE username=?", (hp(temp_pw), username))
         db.execute("DELETE FROM sessions WHERE username=?", (username,))
+        db.execute("DELETE FROM welcome_links WHERE username=?", (username,))
         db.commit()
         return {"ok": True, "username": username, "password": temp_pw}
     finally:
@@ -1488,7 +1511,10 @@ def list_families(user=Depends(req_admin)):
 def create_family(req: FamilyReq, user=Depends(req_admin)):
     db = get_db()
     try:
-        fid = req.name.lower().replace(" ", "_")
+        name = (req.name or "").strip()
+        fid = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+        if not fid or len(name) > 60:
+            raise HTTPException(400, "Give the family a name using letters or numbers")
         existing = db.execute("SELECT id FROM families WHERE id=?", (fid,)).fetchone()
         if existing:
             raise HTTPException(400, "Family already exists")
@@ -1687,6 +1713,8 @@ def offboard_family(fid: str, user=Depends(req_admin)):
         # phones are deleted above), drop a row only when nothing is left, and re-home a
         # surviving row this family owned so it is never left owned by a family that is gone.
         purge_ext_from_whitelist(db, phone_ids)
+        for _pid in phone_ids:
+            clpeer_forget_phone(db, _pid)
         for r in db.execute("SELECT cell, allowed_exts FROM pstn_whitelist WHERE family_id=?", (fid,)).fetchall():
             owner = ""
             for e in wl_exts(r["allowed_exts"]):
@@ -1728,10 +1756,13 @@ def pair_family(req: PairReq, user=Depends(get_user)):
     code = (req.code or "").strip().upper()
     if not code:
         raise HTTPException(400, "Enter a pairing code")
+    if not _rl_ok("pair:" + user["username"]):
+        raise HTTPException(429, "Too many wrong codes. Wait a few minutes and try again.")
     db = get_db()
     try:
         target = db.execute("SELECT id, name FROM families WHERE UPPER(invite_code)=?", (code,)).fetchone()
         if not target:
+            _rl_fail("pair:" + user["username"])
             raise HTTPException(404, "No family has that code — double-check it with them")
         if target["id"] == my_fam:
             raise HTTPException(400, "That's your own family's code")
@@ -1883,6 +1914,8 @@ def provision_device_secure(token: str, mac: str):
     if not secrets.compare_digest(token, cfg["provision_token"]):
         raise HTTPException(404, "Not found")
     mac_clean = mac.lower().replace(":", "").replace("-", "").strip()
+    if not re.fullmatch(r"[0-9a-f]{12}", mac_clean):
+        raise HTTPException(404, "Unknown device")     # never match a phone whose serial is still blank
     db = get_db()
     try:
         phone = db.execute("SELECT * FROM phones WHERE lower(mac)=?", (mac_clean,)).fetchone()

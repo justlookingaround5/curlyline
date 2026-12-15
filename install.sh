@@ -92,8 +92,12 @@ if [ -n "$DUCK" ]; then
   # Point the name at this house now, so the certificate step below can succeed.
   curl -fsS --max-time 15 "https://www.duckdns.org/update?domains=${DOMAIN%%.duckdns.org}&token=$DUCK&ip=$IP" >/dev/null || echo "Could not update DuckDNS; check the token."
 fi
-chown -R asterisk:asterisk "$APP"
-chmod 600 "$APP/config.env"
+# The code belongs to root; the app's account owns only its data. Scheduled jobs run these
+# scripts as root, so a break-in to the web app must not be able to rewrite them.
+chown -R root:root "$APP"
+chown -R asterisk:asterisk "$APP/data"
+chmod 700 "$APP/data" "$APP/backups"
+chown root:asterisk "$APP/config.env"; chmod 640 "$APP/config.env"
 
 say "Asterisk"
 cp "$APP"/sounds/*.wav /usr/share/asterisk/sounds/en/ 2>/dev/null || {
@@ -117,16 +121,22 @@ chown -R asterisk:asterisk /etc/asterisk/keys; chmod 750 /etc/asterisk/keys; chm
 
 say "Database"
 TMPLOGIN="$(mktemp)"
-if sudo -u asterisk env $(cat "$APP/config.env" | xargs) python3 "$APP/scripts/init-db.py" "Home" > "$TMPLOGIN" 2>/dev/null; then
+if sudo -u asterisk env $(cat "$APP/config.env" | xargs) python3 "$APP/scripts/init-db.py" "Home" > "$TMPLOGIN" 2> "$TMPLOGIN.err"; then
   mv "$TMPLOGIN" /root/curlyline-first-login.txt
   chmod 600 /root/curlyline-first-login.txt
   NEWDB=1
 else
+  if ! grep -q "already set up" "$TMPLOGIN"; then
+    echo "X  Could not create the database:"; cat "$TMPLOGIN" "$TMPLOGIN.err"; rm -f "$TMPLOGIN" "$TMPLOGIN.err"; exit 1
+  fi
   rm -f "$TMPLOGIN"; NEWDB=0
   echo "Existing database kept."
 fi
+rm -f "$TMPLOGIN.err"; chmod 600 "$APP/data/curlyline.db" 2>/dev/null || true
 
 say "Firewall"
+SSHPORT="$(sshd -T 2>/dev/null | awk '$1=="port"{print $2; exit}')"
+[ -n "$SSHPORT" ] && [ "$SSHPORT" != 22 ] && ufw allow "$SSHPORT/tcp" >/dev/null   # never lock out a server whose SSH is on another port
 for r in 22/tcp 80/tcp 443/tcp 5060/udp 5091/tcp 5092/tcp 35777/udp 10000:20000/udp 514/udp; do ufw allow "$r" >/dev/null; done
 ufw --force enable >/dev/null
 
@@ -148,6 +158,9 @@ for i in 1 2 3 4 5 6 7 8 9 10; do asterisk -rx "core show version" >/dev/null 2>
 say "Web server"
 cp "$APP/deploy/nginx-proxy-snippet.conf" /etc/nginx/snippets/curlyline-proxy.conf
 [ -f /etc/nginx/sites-available/curlyline ] || sed "s/example\.com/$DOMAIN/g" "$APP/deploy/nginx.sample.conf" > /etc/nginx/sites-available/curlyline
+# Older installs: box settings must not be served on the app name (no rate limit, logged).
+grep -q 'location /provision { return 404; }' /etc/nginx/sites-available/curlyline || \
+  sed -i '0,/^    location \/ { include \/etc\/nginx\/snippets\/curlyline-proxy.conf; }/s//    location \/provision { return 404; }\n&/' /etc/nginx/sites-available/curlyline
 ln -sf /etc/nginx/sites-available/curlyline /etc/nginx/sites-enabled/curlyline
 rm -f /etc/nginx/sites-enabled/default
 nginx -t -q

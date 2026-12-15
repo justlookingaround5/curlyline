@@ -17,6 +17,7 @@ F="${1:-}"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 tar -xzf "$F" -C "$TMP" data/curlyline.db
 tar -xzf "$F" -C "$TMP" opt/curlyline/data/provision-config.json opt/curlyline/config.env 2>/dev/null || true
+tar -xzf "$F" -C "$TMP" opt/curlyline/data/alerts.json 2>/dev/null || true
 [ "$(sqlite3 "$TMP/data/curlyline.db" 'PRAGMA integrity_check')" = ok ] || { echo "The database in this backup is damaged. Nothing was changed."; exit 1; }
 PHONES="$(sqlite3 "$TMP/data/curlyline.db" 'SELECT count(*) FROM phones')"
 echo "Backup holds $PHONES phone(s). Restoring..."
@@ -30,6 +31,9 @@ DOMAIN="$(val CURLYLINE_DOMAIN "$APP/config.env")"; IP="$(val CURLYLINE_PUBLIC_I
 OLD_DOMAIN="$(val CURLYLINE_DOMAIN "$TMP/opt/curlyline/config.env")"; OLD_IP="$(val CURLYLINE_PUBLIC_IP "$TMP/opt/curlyline/config.env")"
 MOVED=0
 rm -f "$APP/data/first-login-pending"   # the restored logins are your own, not the installer's
+if [ -f "$TMP/opt/curlyline/data/alerts.json" ] && [ ! -L "$TMP/opt/curlyline/data/alerts.json" ]; then
+  install -m 600 -o asterisk -g asterisk "$TMP/opt/curlyline/data/alerts.json" "$APP/data/alerts.json"
+fi
 if [ -f "$TMP/opt/curlyline/data/provision-config.json" ]; then
   cp "$TMP/opt/curlyline/data/provision-config.json" "$APP/data/provision-config.json"
   if [ -n "$OLD_DOMAIN" ] && { [ "$OLD_DOMAIN" != "$DOMAIN" ] || [ "$OLD_IP" != "$IP" ]; }; then

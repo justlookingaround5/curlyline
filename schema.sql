@@ -83,7 +83,7 @@ CREATE TABLE pstn_config (
 , outbound_enabled INTEGER NOT NULL DEFAULT 0, inbound_enabled INTEGER NOT NULL DEFAULT 0, default_ext TEXT NOT NULL DEFAULT '');
 CREATE TABLE pstn_whitelist (cell TEXT PRIMARY KEY, name TEXT DEFAULT '', family_id TEXT NOT NULL DEFAULT '', allowed_exts TEXT NOT NULL DEFAULT '');
 CREATE TABLE pstn_forward (ext TEXT PRIMARY KEY, cell TEXT NOT NULL, label TEXT DEFAULT '');
-CREATE TABLE peers (id TEXT PRIMARY KEY, domain TEXT NOT NULL UNIQUE, name TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', sip_pass_in TEXT NOT NULL DEFAULT '', sip_pass_out TEXT NOT NULL DEFAULT '', api_key_in_hash TEXT NOT NULL DEFAULT '', api_key_out TEXT NOT NULL DEFAULT '', created REAL NOT NULL);
-CREATE TABLE peer_invites (code_hash TEXT PRIMARY KEY, created REAL NOT NULL, expires REAL NOT NULL, used REAL);
-CREATE TABLE peer_phones (alias_ext TEXT PRIMARY KEY, peer_id TEXT NOT NULL, remote_ext TEXT NOT NULL, remote_name TEXT NOT NULL DEFAULT '', created REAL NOT NULL, UNIQUE (peer_id, remote_ext));
-CREATE TABLE peer_connections (local_ext TEXT NOT NULL, peer_id TEXT NOT NULL, remote_ext TEXT NOT NULL, remote_name TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, requested_by TEXT NOT NULL DEFAULT '', created REAL NOT NULL, PRIMARY KEY (local_ext, peer_id, remote_ext));
+CREATE TABLE IF NOT EXISTS peers (id TEXT PRIMARY KEY, domain TEXT NOT NULL UNIQUE, name TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', sip_pass_in TEXT NOT NULL DEFAULT '', sip_pass_out TEXT NOT NULL DEFAULT '', api_key_in_hash TEXT NOT NULL DEFAULT '', api_key_out TEXT NOT NULL DEFAULT '', created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS peer_invites (code_hash TEXT PRIMARY KEY, created REAL NOT NULL, expires REAL NOT NULL, used REAL);
+CREATE TABLE IF NOT EXISTS peer_phones (alias_ext TEXT PRIMARY KEY, peer_id TEXT NOT NULL, remote_ext TEXT NOT NULL, remote_name TEXT NOT NULL DEFAULT '', created REAL NOT NULL, UNIQUE (peer_id, remote_ext));
+CREATE TABLE IF NOT EXISTS peer_connections (local_ext TEXT NOT NULL, peer_id TEXT NOT NULL, remote_ext TEXT NOT NULL, remote_name TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, requested_by TEXT NOT NULL DEFAULT '', created REAL NOT NULL, PRIMARY KEY (local_ext, peer_id, remote_ext));

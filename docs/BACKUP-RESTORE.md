@@ -40,7 +40,7 @@ It checks the backup, keeps the current database as `data/curlyline.db.before-re
 
 Each box was told one address to collect its settings from, and that address contains the server's name.
 
-- **You use your own domain:** point the domain's DNS records at the new server before or after restoring. Boxes find the new server by themselves within the hour.
+- **You use your own domain:** point the domain's DNS records at the new server before or after restoring. Boxes find the new server by themselves, but they check for new settings only once a day. To move a house over sooner, unplug its box for ten seconds and plug it back in.
 - **You use the automatic name** (`<ip>.sslip.io`): the name changes with the server's address, so the boxes are pointing at a name that no longer leads anywhere. Someone has to re-enter the Config Server Path on every box. If your boxes are in other people's houses, this is the best reason to buy a domain.
 
 `restore.sh` tells you which case you are in.

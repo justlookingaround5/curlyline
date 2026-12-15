@@ -180,6 +180,8 @@ PULL_KEY = 'BACKUP_PULL'
 def check_backup_pull(state, now):
     """An off-site backup host pulls a snapshot nightly (04:15). If it hasn't logged in for 26h the
     off-site copy is going stale: host down, key broken, cron gone. One email, one recovery email."""
+    if not PULL_MARKER.exists() and PULL_KEY not in state:
+        return          # no off-site pull has ever been set up on this server
     try:
         last = int(PULL_MARKER.read_text().strip()) if PULL_MARKER.exists() else 0
     except Exception:
@@ -189,7 +191,7 @@ def check_backup_pull(state, now):
     age = now - last
     if age > PULL_MAX_AGE:
         if not was_alerted:
-            alert('Basement backup pull is STALE',
+            alert('Off-site backup pull is STALE',
                   f'The off-site backup pull last logged in {age // 3600} hours ago '
                   f'({"never" if not last else time.strftime("%Y-%m-%d %H:%M", time.localtime(last))}).\n'
                   f'Check the pull script and its log on the backup host.\n'
@@ -197,7 +199,7 @@ def check_backup_pull(state, now):
         state[PULL_KEY] = {'last': last, 'alerted': True}
     else:
         if was_alerted:
-            alert('Basement backup pull is back',
+            alert('Off-site backup pull is back',
                   f'The off-site backup pull ran again at {time.strftime("%Y-%m-%d %H:%M", time.localtime(last))}.')
         state[PULL_KEY] = {'last': last, 'alerted': False}
 

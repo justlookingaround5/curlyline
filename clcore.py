@@ -31,21 +31,7 @@ DEFAULT_TZ = "America/New_York"
 # ============================================================
 APP_DIR = Path(__file__).resolve().parent
 STATIC_DIR = APP_DIR / "static"
-# Every path is overridable by environment so the test suite and the staging copy can never
-# touch the live database or the running PBX.
-DATA_DIR = Path(os.environ.get("CURLYLINE_DATA_DIR", "/opt/curlyline/data"))
-DATA_DIR.mkdir(parents=True, exist_ok=True)
 
-ASTERISK_DIR = Path(os.environ.get("CURLYLINE_ASTERISK_DIR", "/etc/asterisk"))
-PJSIP_CONF = ASTERISK_DIR / "pjsip.conf"
-EXTENSIONS_CONF = ASTERISK_DIR / "extensions.conf"
-# Previous successfully-loaded copies, kept by apply_config for automatic rollback.
-LAST_GOOD_PJSIP = ASTERISK_DIR / "pjsip.conf.last-good"
-LAST_GOOD_EXT = ASTERISK_DIR / "extensions.conf.last-good"
-CDR_FILE = Path(os.environ.get("CURLYLINE_CDR_FILE", "/var/log/asterisk/cdr-csv/Master.csv"))
-CDR_TAIL_LINES = 5000   # newest rows parsed for the Calls tab; the file itself grows forever
-DB_PATH = DATA_DIR / "curlyline.db"
-GMAIL_CONFIG = DATA_DIR / "gmail-oauth.json"
 
 def _load_config_file():
     """Read config.env beside this file for any setting the environment does not already
@@ -63,6 +49,23 @@ def _load_config_file():
 
 
 _load_config_file()
+
+# Every path is overridable by environment so the test suite and the staging copy can never
+# touch the live database or the running PBX.
+DATA_DIR = Path(os.environ.get("CURLYLINE_DATA_DIR", "/opt/curlyline/data"))
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+ASTERISK_DIR = Path(os.environ.get("CURLYLINE_ASTERISK_DIR", "/etc/asterisk"))
+PJSIP_CONF = ASTERISK_DIR / "pjsip.conf"
+EXTENSIONS_CONF = ASTERISK_DIR / "extensions.conf"
+# Previous successfully-loaded copies, kept by apply_config for automatic rollback.
+LAST_GOOD_PJSIP = ASTERISK_DIR / "pjsip.conf.last-good"
+LAST_GOOD_EXT = ASTERISK_DIR / "extensions.conf.last-good"
+CDR_FILE = Path(os.environ.get("CURLYLINE_CDR_FILE", "/var/log/asterisk/cdr-csv/Master.csv"))
+CDR_TAIL_LINES = 5000   # newest rows parsed for the Calls tab; the file itself grows forever
+DB_PATH = DATA_DIR / "curlyline.db"
+GMAIL_CONFIG = DATA_DIR / "gmail-oauth.json"
+
 
 # Deployment identity: who this server is on the internet. Set these in the service
 # environment (see deploy/config.sample.env). The defaults are documentation-only values.
@@ -247,16 +250,12 @@ def find_session(db, token):
     row = db.execute("SELECT * FROM sessions WHERE token=?", (token_hash(token),)).fetchone()
     if row:
         return row
-    # Legacy plaintext row (issued before hashing): accept once and re-key it in place.
-    row = db.execute("SELECT * FROM sessions WHERE token=?", (token,)).fetchone()
-    if row:
-        db.execute("UPDATE sessions SET token=? WHERE token=?", (token_hash(token), token))
-        db.commit()
-        row = db.execute("SELECT * FROM sessions WHERE token=?", (token_hash(token),)).fetchone()
-    return row
+    # Only the hash is ever looked up. Accepting the stored value itself would turn a leaked
+    # database or backup into working logins, which is what hashing is there to prevent.
+    return None
 
 def delete_session(db, token):
-    db.execute("DELETE FROM sessions WHERE token=? OR token=?", (token_hash(token), token))
+    db.execute("DELETE FROM sessions WHERE token=?", (token_hash(token),))
 
 def conn_pair(a, b):
     # Connection rows are stored with phone_a < phone_b (1.5). Readers still accept either

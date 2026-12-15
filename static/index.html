@@ -989,7 +989,7 @@ function openAlerts(){
       {key:'smtp_host',label:'Mail server',value:a.smtp_host,placeholder:'smtp.gmail.com'},
       {key:'smtp_port',label:'Mail server port',value:a.smtp_port,placeholder:'587'},
       {key:'smtp_user',label:'Mail account name',value:a.smtp_user,placeholder:'you@gmail.com'},
-      {key:'smtp_pass',label:a.smtp_pass_set?'Mail account password (leave empty to keep the saved one)':'Mail account password (for Gmail, an “app password”)',value:''}],
+      {key:'smtp_pass',label:a.smtp_pass_set?'Mail account password (leave empty to keep the saved one)':'Mail account password (for Gmail, an “app password”)',value:'',type:'password'}],
     submit:'Save and send a test',
     onSubmit:async v=>{
       const saved=await api('/alert-settings',{method:'PUT',body:JSON.stringify(v)});
@@ -1008,8 +1008,8 @@ function suggestExt(famId){
   const mine=S.phones.filter(p=>famId&&p.family_id===famId&&!p.virtual).map(p=>p.id).sort();
   if(mine.length){const pre=mine[0].slice(0,2);for(let i=1;i<=9;i++){if(!used.has(pre+i))return pre+i}}
   const blocks=new Set(S.phones.map(p=>p.id.slice(0,2)));
-  for(const d of [1,2,3,4,5,6,7,9]){if(!blocks.has(''+d+d))return ''+d+d+d}
-  for(let n=120;n<800;n+=10){if(!blocks.has((''+n).slice(0,2)))return ''+(n+1)}
+  for(const d of [1,2,3,4,5,6,7]){if(!blocks.has(''+d+d))return ''+d+d+d}
+  for(let n=120;n<790;n+=10){if(!blocks.has((''+n).slice(0,2)))return ''+(n+1)}
   return '';
 }
 function openPhoneWizard(){
@@ -1043,7 +1043,12 @@ function startBoxWatch(pid,result,login){
   clearInterval(S.boxWatch);
   S.boxWatch=setInterval(async()=>{
     if(S.modal!=='onboard'||!S.onboardResult){clearInterval(S.boxWatch);return}
-    const b=await api('/bootstrap');if(b&&S.modal==='onboard'&&S.onboardResult){applyBootstrap(b);render()}
+    if(S.boxWatchBusy)return;S.boxWatchBusy=true;
+    try{
+      const sig=()=>{const q=S.phones.find(x=>x.id===pid)||{};return (q.last_provisioned||0)+'|'+(q.status||'')};
+      const was=sig();const b=await api('/bootstrap');
+      if(b&&S.modal==='onboard'&&S.onboardResult){applyBootstrap(b);if(sig()!==was)render()}
+    }finally{S.boxWatchBusy=false}
   },6000);
 }
 function renderBoxSteps(){
@@ -1082,7 +1087,7 @@ function renderSetupChecklist(){
   const real=S.phones.filter(p=>!p.virtual);
   const steps=[
     ['Add your first phone',real.length>=1,'Add a phone',openPhoneWizard],
-    ['Set up its box',real.some(p=>p.last_provisioned),'Show me how',()=>{const p=real.find(x=>!x.last_provisioned)||real[0];if(p){S.modal='onboard';S.onboardPid=p.id;S.onboardMac=p.mac||'';S.onboardResult=null;render()}}],
+    ['Set up its box',real.some(p=>p.last_provisioned),'Show me how',()=>{const p=real.find(x=>!x.last_provisioned)||real[0];if(p){S.modal='onboard';S.onboardPid=p.id;S.onboardMac=p.mac||'';S.onboardV2=!!p.v2;S.onboardResult=null;render()}}],
     ['See the phone come online',real.some(p=>p.status==='online'),null,null],
     ['Add a second phone',real.length>=2,'Add a phone',openPhoneWizard],
     ['Make a test call between them',(S.calls||[]).length>0,null,null],
@@ -1174,7 +1179,7 @@ function renderBoxesInner(){
       h('div',{style:{display:'flex',alignItems:'center',gap:'8px',marginTop:'8px',marginLeft:'44px',flexWrap:'wrap'}},
         h('span',{className:'status-badge '+(p.status==='online'?'online':'offline')},p.status==='online'?'● Online':'○ Offline'),
         p.last_provisioned?h('span',{style:{fontSize:'11px',color:(Date.now()/1000-p.last_provisioned>26*3600)?'var(--orange)':'var(--textDim)'}},((Date.now()/1000-p.last_provisioned>26*3600)?'⚠️ config last pulled ':'config pulled ')+fmtAgo(p.last_provisioned)):null,
-        h('button',{className:'btn btn-sm btn-primary',style:{marginLeft:'auto'},onClick:()=>{S.modal='onboard';S.onboardPid=p.id;S.onboardMac=p.mac||'';S.onboardResult=null;render()}},p.last_provisioned?'Re-provision':'Onboard')),
+        h('button',{className:'btn btn-sm btn-primary',style:{marginLeft:'auto'},onClick:()=>{S.modal='onboard';S.onboardPid=p.id;S.onboardMac=p.mac||'';S.onboardV2=!!p.v2;S.onboardResult=null;render()}},p.last_provisioned?'Re-provision':'Onboard')),
       h('div',{style:{display:'flex',alignItems:'center',gap:'8px',marginTop:'6px',marginLeft:'44px',flexWrap:'wrap'}},
         h('span',{style:{fontSize:'11px',color:p.ip_acl?'var(--green)':'var(--textDim)'}},p.ip_acl?('📍 registration pinned to '+p.ip_acl):'📍 not IP-pinned'),
         h('button',{className:'btn btn-sm btn-ghost',style:{fontSize:'10px',padding:'2px 8px'},onClick:()=>openForm({title:'IP pin — '+p.name+' ('+p.id+')',hint:'Only these IPs may register this box (comma-separated). Empty removes the pin. If their ISP rotates the IP, the outage email shows the new one.',fields:[{key:'ip',label:'Allowed IPs',type:'text',value:p.ip_acl||'',placeholder:'198.51.100.7'}],submit:p.ip_acl?'Update':'Pin',onSubmit:async v=>{const r=await api('/phones/'+p.id+'/ip-acl',{method:'PUT',body:JSON.stringify({ip_acl:v.ip.trim()})});if(r&&r.ok){S.modal=null;loadAll()}}})},p.ip_acl?'update':'pin')),
@@ -1184,13 +1189,13 @@ function renderBoxesInner(){
         (()=>{const cur=p.sip_transport||'udp';const LBL={udp:'📡 transport: UDP:5060',udpalt:'📡 transport: UDP:35777 (CGNAT-safe)',tls:'🔐 transport: TLS:5091 (ISP-safe)'};
           return h('span',{style:{fontSize:'11px',color:cur==='udp'?'var(--textDim)':'var(--green)'}},LBL[cur]||('transport: '+cur))})(),
         ...['udp','udpalt','tls'].filter(t=>t!==(p.sip_transport||'udp')).map(to=>h('button',{className:'btn btn-sm btn-ghost',style:{fontSize:'10px',padding:'2px 8px'},onClick:()=>{
-          if(confirm('Switch '+p.name+' ('+p.id+') to '+to.toUpperCase()+'?\n\nThe box picks this up on its next hourly config pull. UDPALT (server port 35777) is the T-Mobile/CGNAT fix; TLS:5091 survives SIP-ALG ISPs. NOTE: a fresh box must ALSO be set to the matching transport in its own web UI at setup — provisioning alone will not flip a box already on UDP.'))
+          if(confirm('Switch '+p.name+' ('+p.id+') to '+to.toUpperCase()+'?\n\nThe box picks this up on its next daily settings check. UDPALT (server port 35777) is the T-Mobile/CGNAT fix; TLS:5091 survives SIP-ALG ISPs. NOTE: a fresh box must ALSO be set to the matching transport in its own web UI at setup — provisioning alone will not flip a box already on UDP.'))
             api('/phones/'+p.id+'/transport',{method:'PUT',body:JSON.stringify({sip_transport:to})}).then(r=>{if(r&&r.ok)loadAll();else alert('Could not change transport')});
         }},'switch to '+to.toUpperCase()))))));
 }
 
 function renderModal(){
-  if(!S.modal)return null;let content;
+  if(!S.modal){S._focusKey=null;return null}let content;
   if(S.modal==='phone'){let id='',name='',pw='',familyId='',phoneType='child';content=h('div',{className:'modal'},h('h2',null,'Add Phone'),h('label',null,'Extension'),h('input',{className:'input',placeholder:'333',onInput:e=>id=e.target.value}),h('label',null,'Name'),h('input',{className:'input',placeholder:'Name',onInput:e=>name=e.target.value}),h('label',null,'SIP Password'),h('input',{className:'input',placeholder:'CurlyName2026!',onInput:e=>pw=e.target.value}),h('label',null,'Family'),(()=>{const sel=h('select',{className:'input',onChange:e=>familyId=e.target.value});sel.appendChild(h('option',{value:''},'— None —'));S.families.forEach(f=>sel.appendChild(h('option',{value:f.id},f.name)));return sel})(),h('label',null,'Type'),(()=>{const sel=h('select',{className:'input',onChange:e=>phoneType=e.target.value});['child','parent','grandparent'].forEach(t=>sel.appendChild(h('option',{value:t},t)));return sel})(),h('div',{className:'modal-actions'},h('button',{className:'btn btn-ghost',onClick:()=>{S.modal=null;render()}},'Cancel'),h('button',{className:'btn btn-primary',onClick:()=>{api('/phones',{method:'POST',body:JSON.stringify({id,name,sip_password:pw,family_id:familyId,type:phoneType})}).then(r=>{if(r&&r.login){loadAll();showCreds('✅ '+name+' added — parent app login',[['Username',r.login.username,true],['Password',r.login.password,true]].concat(r.login.welcome_link?[['Welcome link (7 days, one use)',r.login.welcome_link,true]]:[]))}else if(r){S.modal=null;loadAll()}else{alert('Could not add phone — check the extension is unused.')}})}},'Add Phone')))}
   else if(S.modal==='sd'){let d='',t='',l='';content=h('div',{className:'modal'},h('h2',null,'Add Speed Dial'),h('label',null,'Digit (0-9)'),h('input',{className:'input',placeholder:'5',maxlength:'1',onInput:e=>d=e.target.value}),h('label',null,'Target Extension'),h('input',{className:'input',placeholder:'333',onInput:e=>t=e.target.value}),h('label',null,'Label'),h('input',{className:'input',placeholder:'Name',onInput:e=>l=e.target.value}),h('div',{className:'modal-actions'},h('button',{className:'btn btn-ghost',onClick:()=>{S.modal=null;render()}},'Cancel'),h('button',{className:'btn btn-primary',onClick:()=>addSD(d,t,l)},'Add')))}
   else if(S.modal==='user'){let u='',p='',n='',ph='';content=h('div',{className:'modal'},h('h2',null,'Add User'),h('label',null,'Username'),h('input',{className:'input',placeholder:'johndoe',onInput:e=>u=e.target.value}),h('label',null,'Password'),h('input',{className:'input',placeholder:'password',type:'password',onInput:e=>p=e.target.value}),h('label',null,'Display Name'),h('input',{className:'input',placeholder:'John Doe',onInput:e=>n=e.target.value}),h('label',null,'Phone Extensions (comma separated)'),h('input',{className:'input',placeholder:'222, 333',onInput:e=>ph=e.target.value}),h('div',{className:'modal-actions'},h('button',{className:'btn btn-ghost',onClick:()=>{S.modal=null;render()}},'Cancel'),h('button',{className:'btn btn-primary',onClick:()=>{addUser(u,p,n,'parent',ph.split(',').map(s=>s.trim()).filter(Boolean))}},'Add User')))}
@@ -1298,7 +1303,7 @@ function renderModal(){
         h('label',{style:{display:'flex',gap:'8px',alignItems:'center',margin:'8px 0'}},(()=>{const c=h('input',{type:'checkbox',onChange:e=>{S.onboardV2=e.target.checked}});c.checked=!!S.onboardV2;return c})(),'The label says V2'),
         h('div',{className:'modal-actions'},
           h('button',{className:'btn btn-ghost',onClick:()=>{S.modal=null;render()}},'Cancel'),
-          h('button',{className:'btn btn-primary',onClick:()=>{if(!mac.trim()){alert('Enter the box MAC address');return}api('/phones/'+pid+'/onboard',{method:'POST',body:JSON.stringify({mac:mac.trim(),v2:!!S.onboardV2})}).then(r=>{if(r&&r.ok){startBoxWatch(pid,r,null)}else{alert('Could not make the box settings.')}})}},'Show the box settings')));
+          h('button',{className:'btn btn-primary',onClick:()=>{if(!/^[0-9a-fA-F]{12}$/.test(mac.replace(/[:\-\s.]/g,''))){toast('The box MAC is 12 characters, 0-9 and A-F. It is on the label under the box.');return}api('/phones/'+pid+'/onboard',{method:'POST',body:JSON.stringify({mac:mac.trim(),v2:!!S.onboardV2})}).then(r=>{if(r&&r.ok){startBoxWatch(pid,r,null)}else{alert('Could not make the box settings.')}})}},'Show the box settings')));
     }
   }
   else if(S.modal==='famwiz'){
@@ -1340,7 +1345,7 @@ function renderModal(){
     const field=x=>{
       if(x.type==='select'){const sel=h('select',{className:'input','aria-label':x.label,onChange:e=>{S.formVals[x.key]=e.target.value}});(x.options||[]).forEach(o=>{const op=h('option',{value:o[0]},o[1]);if(String(o[0])===String(S.formVals[x.key]))op.selected=true;sel.appendChild(op)});return sel}
       if(x.type==='textarea'){return h('textarea',{className:'input','aria-label':x.label,placeholder:x.placeholder||'',rows:'3',onInput:e=>{S.formVals[x.key]=e.target.value}},S.formVals[x.key]||'')}
-      return h('input',{className:'input','aria-label':x.label,type:'text',placeholder:x.placeholder||'',value:S.formVals[x.key]||'',onInput:e=>{S.formVals[x.key]=e.target.value},onKeydown:e=>{if(e.key==='Enter')f.onSubmit(S.formVals)}});
+      return h('input',{className:'input','aria-label':x.label,type:x.type==='password'?'password':'text',autocomplete:x.type==='password'?'new-password':null,placeholder:x.placeholder||'',value:S.formVals[x.key]||'',onInput:e=>{S.formVals[x.key]=e.target.value},onKeydown:e=>{if(e.key==='Enter')f.onSubmit(S.formVals)}});
     };
     content=h('div',{className:'modal'},h('h2',null,f.title),
       f.hint?h('p',{style:{fontSize:'12px',color:'var(--textDim)',margin:'0 0 4px'}},f.hint):null,
@@ -1358,8 +1363,9 @@ function renderModal(){
   }
   content.setAttribute('role','dialog');content.setAttribute('aria-modal','true');
   // Focus the first field so keyboard/screen-reader users land inside the dialog.
-  setTimeout(()=>{const f=content.querySelector('input,select,button.btn-primary');if(f)f.focus()},0);
-  return h('div',{className:'modal-overlay',onClick:e=>{if(e.target.classList.contains('modal-overlay')){S.modal=null;render()}}},content);
+  const fk=S.modal+':'+(S.onboardPid||'')+':'+(S.onboardResult?1:0);
+  if(S._focusKey!==fk){S._focusKey=fk;setTimeout(()=>{const f=content.querySelector('input,select,button.btn-primary');if(f)f.focus()},0)}
+  return h('div',{className:'modal-overlay',onClick:e=>{if(e.target.classList.contains('modal-overlay')){if(S.modal==='firstpw')S.firstPwSkipped=true;S.modal=null;render()}}},content);
 }
 
 function renderFamilyLine(){
@@ -1443,7 +1449,7 @@ function render(){
 }
 
 // Escape closes any open modal (a11y: keyboard users + a quick out for the non-technical).
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.modal){S.modal=null;S.onboardResult=null;S.credsModal=null;S.famwizReq=null;S.form=null;render()}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.modal){if(S.modal==='firstpw')S.firstPwSkipped=true;S.modal=null;S.onboardResult=null;S.credsModal=null;S.famwizReq=null;S.form=null;render()}});
 
 async function init(){
   render(); // paint the login screen or loading spinner immediately, before any network wait

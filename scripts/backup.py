@@ -29,6 +29,7 @@ KEEP = 14
 # Files to capture for a full restore (skip if missing).
 EXTRA_FILES = [
     DATA / "provision-config.json",
+    DATA / "alerts.json",
     DATA.parent / "config.env",
     DATA.parent / "INSTALLED-VERSION",
     # gmail-oauth.json deliberately EXCLUDED — a backup must never carry the credential used
@@ -43,6 +44,9 @@ EXTRA_FILES = [
     Path("/etc/systemd/system/curlyline-admin.service"),
     Path("/etc/cron.d/curlyline"),
 ]
+
+
+os.umask(0o077)     # the archive holds every phone's password: never world-readable, even briefly
 
 
 def gen_manifest():

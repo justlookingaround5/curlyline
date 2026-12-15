@@ -29,7 +29,7 @@ Things only the person can do: buy the domain, server, box and trunk; change DNS
 4. **First login.** The installer prints the admin password and saves it in `/root/curlyline-first-login.txt`. Have the person sign in at `https://app.<domain>`, change the password, then delete that file.
 5. **Alerts.** In the admin app under Settings, Alerts, have them set up a notification address (the free ntfy app is the easiest) or email, and send the test. Without this nobody is told when a phone goes offline. The fallback box password is made at random on a new server; nothing to change.
 6. **First phone and box.** Have the person follow the Getting started checklist on the admin app's home screen. "Add a phone" asks for a name, family, number and the box's MAC address (and whether the label says V2), then shows the exact values to type into the box and updates by itself when the box checks in. `docs/BOX-SETUP.md` has the same steps with more detail.
-7. **Or from the command line.** `python3 scripts/onboard-box.py <ext> <mac>` prints the Config Server Path for a phone that already exists.
+7. **Or from the command line.** `sudo python3 /opt/curlyline/scripts/onboard-box.py <ext> <mac>` (it switches to the app's own account by itself) prints the Config Server Path for a phone that already exists.
 8. **Verify.** `python3 scripts/check-box.py <ext>` must report the box registered. Then add a second phone, connect the two in the admin app, and have the person place a call.
 9. **Trunk, only if wanted.** See step 9 of `docs/BUILD-GUIDE.md`. Have them set spending limits at the provider before you enable outbound calling.
 
@@ -65,4 +65,4 @@ If they want to use a computer at home instead of a cloud server, read `docs/HOM
 
 ## Linking to another CurlyLine server
 
-Read `docs/SERVER-LINKS.md`. Both servers need a real certificate and port 5092/tcp open. The admin creates or enters an invite in the admin app (Boxes tab); parents then connect phones from the Connect tab.
+Read `docs/SERVER-LINKS.md`. Both servers need a real certificate and port 5092/tcp open. The admin creates or enters an invite in the admin app (Boxes tab); parents then connect phones from the Connect tab of the parent app. The admin login does not have that screen: sign in as a parent of the family.

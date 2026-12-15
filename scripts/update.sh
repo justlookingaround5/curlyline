@@ -61,7 +61,12 @@ echo
 echo "== The update did not pass the health check. Putting the previous code back."
 find "$APP" -mindepth 1 -maxdepth 1 ! -name data ! -name backups ! -name config.env -exec rm -rf {} +
 tar -xzf "$CODE" -C "$APP"
-chown -R asterisk:asterisk "$APP"
+# The code belongs to root; the app's account owns only its data. Scheduled jobs run these
+# scripts as root, so a break-in to the web app must not be able to rewrite them.
+chown -R root:root "$APP"
+chown -R asterisk:asterisk "$APP/data"
+chmod 700 "$APP/data" "$APP/backups"
+chown root:asterisk "$APP/config.env"; chmod 640 "$APP/config.env"
 systemctl restart curlyline-admin
 for i in 1 2 3 4 5 6 7 8 9 10; do curl -fsS -o /dev/null http://127.0.0.1:8080/ 2>/dev/null && break; sleep 2; done
 sudo -u asterisk env $(cat "$APP/config.env" | xargs) sh -c "cd $APP && python3 -c 'import server; db=server.get_db(); server.apply_config(db, allow_empty=True)'" || true

@@ -6,8 +6,20 @@ these names, so `import server; server.apply_config(db)` in ops scripts keeps wo
 from fastapi import HTTPException
 from clcore import (get_user_family_id, pstn_forward_exts)
 
+NON_US_CA_AREA_CODES = frozenset("""242 246 264 268 284 340 345 441 473 649 658 664 670 671 684 721 758 767 784
+787 809 829 849 868 869 876 939""".split())
+
+
+def alias_exts(db):
+    """Numbers already given to phones on linked servers (see clpeer)."""
+    try:
+        return {r[0] for r in db.execute("SELECT alias_ext FROM peer_phones").fetchall()}
+    except Exception:
+        return set()
+
+
 def normalize_cell(raw):
-    digits = "".join(c for c in raw if c.isdigit())
+    digits = "".join(c for c in raw if c in "0123456789")
     if len(digits) == 11 and digits.startswith("1"):
         digits = digits[1:]
     if len(digits) != 10:
@@ -18,6 +30,10 @@ def normalize_cell(raw):
     # dial-9 premium screen never sees (contacts bypass the 9-prefix entirely).
     if digits[:3] in ("900", "911") or digits[3:6] == "976":
         raise HTTPException(400, "That looks like a premium or emergency number — Curly Line can't call it")
+    # +1 is more than the US and Canada: these area codes are other countries, billed at
+    # international (sometimes very high) rates, and are a classic toll-fraud target.
+    if digits[:3] in NON_US_CA_AREA_CODES:
+        raise HTTPException(400, "That area code is outside the US and Canada — Curly Line can't call it")
     return "+1" + digits
 
 def family_physical_exts(db, family_id):
@@ -117,7 +133,7 @@ def contact_blocks(db, family_id):
 
 def next_contact_ext(db, family_id):
     rows = db.execute("SELECT id, family_id FROM phones").fetchall()
-    used = {r["id"] for r in rows}
+    used = {r["id"] for r in rows} | alias_exts(db)
     block_owner = {}
     for r in rows:
         if len(r["id"]) == 3 and r["id"][:2].isdigit() and (r["family_id"] or ""):
@@ -135,6 +151,8 @@ def next_contact_ext(db, family_id):
 def next_free_block(db):
     used = {int(p["id"][:2]) for p in db.execute("SELECT id FROM phones").fetchall()
             if p["id"][:2].isdigit()}
+    used |= set(range(80, 90))      # 800-899 is where phones on linked servers are numbered
+    used |= {int(e[:2]) for e in alias_exts(db) if e[:2].isdigit()}
     for b in list(range((max(used) + 1) if used else 12, 99)) + list(range(12, 99)):
         if b not in used:
             return b

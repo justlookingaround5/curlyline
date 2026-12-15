@@ -13,6 +13,8 @@ Two families who each run their own CurlyLine server can let chosen phones call 
 
 - It can ring only the phones that have an approved connection, and only when the call claims to come from the approved phone on its side.
 - It can never reach your phone trunk, cell-forward numbers, or any other phone.
+- Deleting a phone, or removing a family, ends that phone's connections with other servers. A new phone given the same number starts with none.
+- A server can be linked once. A second link from the same name, or from a name that differs only in dots and dashes, is refused until you unlink the first.
 - Snooze and quiet hours on the called phone apply to its calls.
 - You are trusting the other server's admin about which of their phones is calling. A dishonest admin could place a call from a different one of their phones while claiming to be the approved one. They cannot reach a phone you did not approve.
 
@@ -30,7 +32,7 @@ Each server picks its own number for the other phone, so the two families will u
 
 ## API
 
-All of these need a signed-in parent or admin. Parents can act only on their own family's phones.
+All of these need a signed-in parent. The card is in the parent app only: an admin who wants to connect phones signs in as a parent of that family. Parents can act only on their own family's phones.
 
 | Call | What it does |
 |---|---|

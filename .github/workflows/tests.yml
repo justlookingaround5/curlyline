@@ -32,7 +32,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install, add a phone, back up, restore, update
-        run: sudo bash tests/integration.sh ${{ matrix.mode }} "${{ github.head_ref || github.ref_name }}"
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: sudo bash tests/integration.sh ${{ matrix.mode }} "$BRANCH"
       - name: Logs on failure
         if: failure()
         run: |

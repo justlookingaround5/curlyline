@@ -26,8 +26,11 @@ def enddate(path):
 def email(subj, body):
     spec = importlib.util.spec_from_file_location("monitor", "/opt/curlyline/scripts/monitor.py")
     mon = importlib.util.module_from_spec(spec); spec.loader.exec_module(mon)
-    mon.send_email(subj, body)
+    mon.alert(subj.replace('CurlyLine: ', '').replace('CurlyLine ', ''), body)
 
+if not os.path.exists(LIVE):
+    print(f"no certificate at {LIVE} (installed without TLS?); nothing to check", flush=True)
+    sys.exit(0)
 try:
     live_end = enddate(LIVE)
     copy_end = enddate(COPY)
@@ -44,10 +47,14 @@ if days_live < WARN_DAYS:
     problems.append(f"Let's Encrypt cert (main domain) expires in {days_live} days ({live_end} UTC) — renewal may be failing. Check: certbot renew --dry-run; systemctl status certbot.timer.")
 # the provision hostname: a SEPARATE cert lineage; a silent lapse disables fleet self-heal.
 try:
+    if not os.path.exists(PROVISION):
+        raise FileNotFoundError      # one certificate covers every name (the installer's default)
     prov_end = enddate(PROVISION)
     days_prov = (prov_end - now).days
     if days_prov < WARN_DAYS:
         problems.append(f"the provision hostname cert expires in {days_prov} days ({prov_end} UTC) — a lapse silently disables remote box config-pull/recovery. Check certbot renewal for that domain.")
+except FileNotFoundError:
+    pass
 except Exception as e:
     problems.append(f"Could not read the the provision hostname cert ({PROVISION}): {e}")
 if days_copy < WARN_DAYS:

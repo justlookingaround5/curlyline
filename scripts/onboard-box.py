@@ -7,8 +7,14 @@ Sets the box's MAC, rotates its SIP + device-admin secrets, reloads Asterisk,
 and prints the exact Config Server Path to type into the device's web UI.
 Talks straight to the DB — no app login required.
 """
+import os
 import sys
 import subprocess
+
+if os.geteuid() == 0:
+    os.execvp("sudo", ["sudo", "-u", "asterisk", "env",
+                       *[f"{k}={v}" for k, v in os.environ.items() if k.startswith("CURLYLINE_")],
+                       sys.executable, os.path.abspath(__file__), *sys.argv[1:]])
 sys.path.insert(0, "/opt/curlyline")
 import server
 
@@ -71,7 +77,6 @@ def main():
         print("        - Config Upgrade Via   : HTTPS   <-- easy to miss, both needed")
         print(f"        - Config Server Path   : {config_path}")
         print("          (no https://, no trailing slash — the box adds them)")
-        print("        - Validate Certificate : No   (only if it won't download)")
         print("   5. Save -> Apply -> Reboot")
         print()
         print(f"   Then verify:  check-box {ext}   (should say REGISTERED)")

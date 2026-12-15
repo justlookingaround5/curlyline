@@ -12,7 +12,20 @@ import sys
 import time
 from pathlib import Path
 
-KNOWN_EXT = {'111','222','444','555','777'}  # 122/123 WebRTC retired 2026-07-20
+def _known_ext():
+    """Every phone in the database (falls back to nothing if it cannot be read)."""
+    try:
+        import sqlite3
+        db = sqlite3.connect('file:/opt/curlyline/data/curlyline.db?mode=ro', uri=True)
+        try:
+            return {r[0] for r in db.execute("SELECT id FROM phones WHERE webrtc = 0")}
+        finally:
+            db.close()
+    except Exception:
+        return set()
+
+
+KNOWN_EXT = _known_ext()
 KNOWN_IPS_FILE = Path('/opt/curlyline/data/known-ips.json')
 LOG = Path('/var/log/curlyline-monitor.log')
 

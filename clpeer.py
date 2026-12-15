@@ -12,6 +12,7 @@ Trust model: linking only creates an authenticated, encrypted SIP path between t
 servers. It grants no calling rights. Inbound calls from a peer land in their own dialplan
 context, which has no access to local phones or the phone trunk unless a connection allows it.
 """
+import sqlite3
 import json
 import re
 import secrets
@@ -31,13 +32,19 @@ INVITE_TTL = 24 * 3600
 PEER_TRANSPORT = "transport-peer"
 PEER_PORT = 5092
 CA_BUNDLE = "/etc/ssl/certs/ca-certificates.crt"
-_EXT_RE = re.compile(r"^[0-9]{2,6}$")
+_EXT_RE = re.compile(r"[0-9]{2,6}\Z")
+# Credentials one server hands another. They are written into pjsip.conf, so the alphabet is strict.
+_CRED_RE = re.compile(r"[A-Za-z0-9_-]{20,128}\Z")
+
+
+def valid_cred(v):
+    return isinstance(v, str) and bool(_CRED_RE.match(v))
 
 
 def peer_context(peer_id):
     return f"curlyline-peer-{peer_id}"
 
-_HOST_RE = re.compile(r"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+_HOST_RE = re.compile(r"(?=.{4,253}\Z)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\Z")
 
 
 def slug(domain):
@@ -145,11 +152,24 @@ def forget_peer(db, peer_id):
     db.execute("DELETE FROM peers WHERE id=?", (peer_id,))
 
 
+def forget_phone(db, ext):
+    """A local phone is going away: its approvals with linked servers must not outlive it, or
+    whoever is given the number next would inherit them."""
+    try:
+        db.execute("DELETE FROM peer_connections WHERE local_ext=?", (str(ext),))
+        drop_unused_aliases(db)
+    except sqlite3.OperationalError:
+        pass
+
+
 def active_peers(db):
     try:
-        return db.execute("SELECT * FROM peers WHERE status='active' ORDER BY id").fetchall()
+        rows = db.execute("SELECT * FROM peers WHERE status='active' ORDER BY id").fetchall()
     except Exception:
         return []
+    # Backstop: never write a credential or name into pjsip.conf that could start a new line or section.
+    return [p for p in rows if valid_cred(p["sip_pass_in"]) and valid_cred(p["sip_pass_out"])
+            and valid_domain(p["domain"]) and re.match(r"[a-z0-9-]{1,253}\Z", p["id"])]
 
 
 # ============================================================
@@ -217,13 +237,16 @@ def gen_peers_dialplan(db, inbound_has_ok=None, gated="curlyline-gated"):
     inbound_has_ok = inbound_has_ok or {}
     conns = active_peer_connections(db)
     aliases = alias_map(db)
+    # Only real phones. A number reused for a cell-forward contact must never be reachable from a
+    # linked server: that would be a call out the paid trunk.
+    real_phones = {r[0] for r in _rows(db, "SELECT id FROM phones")} - {r[0] for r in _rows(db, "SELECT ext FROM pstn_forward")}
     lines = []
     for p in active_peers(db):
         pid = p["id"]
         lines += ["", f"[{peer_context(pid)}]", f"; Calls arriving from linked server {p['domain']}."]
         mine = [c for c in conns if c["peer_id"] == pid]
         for local in sorted({c["local_ext"] for c in mine}):
-            if not inbound_has_ok.get(local):
+            if local not in real_phones or not inbound_has_ok.get(local):
                 lines.append(f"exten => {local},1,Hangup(21)")     # snoozed, removed or not ringable
                 continue
             callers = [c for c in mine if c["local_ext"] == local and (pid, c["remote_ext"]) in aliases]
@@ -256,6 +279,15 @@ def link_states():
 # ============================================================
 # HTTP between servers
 # ============================================================
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None          # a linked server must not be able to point us (and our key) elsewhere
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+_MAX_REPLY = 256 * 1024
+
+
 def _call_peer(domain, path, body=None, api_key=None, method=None):
     req = urllib.request.Request(
         peer_api_base(domain) + path,
@@ -266,11 +298,11 @@ def _call_peer(domain, path, body=None, api_key=None, method=None):
     if api_key:
         req.add_header("Authorization", f"Bearer {api_key}")
     try:
-        with urllib.request.urlopen(req, timeout=12) as r:
-            return r.status, json.loads(r.read().decode() or "{}")
+        with _OPENER.open(req, timeout=12) as r:
+            return r.status, json.loads(r.read(_MAX_REPLY).decode() or "{}")
     except urllib.error.HTTPError as e:
         try:
-            return e.code, json.loads(e.read().decode() or "{}")
+            return e.code, json.loads(e.read(_MAX_REPLY).decode() or "{}")
         except Exception:
             return e.code, {}
     except Exception as e:
@@ -407,19 +439,20 @@ def register(app, req_admin, apply_config, client_ip, get_user):
         sip_in, key_in = secrets.token_urlsafe(24), secrets.token_urlsafe(32)
         db = get_db()
         try:
-            if db.execute("SELECT 1 FROM peers WHERE id=? AND status='active'", (pid,)).fetchone():
-                raise HTTPException(409, "Already linked with that server")
-            db.execute("DELETE FROM peers WHERE id=?", (pid,))
+            old = db.execute("SELECT domain, status FROM peers WHERE id=?", (pid,)).fetchone()
+            if old and (old["status"] == "active" or old["domain"] != domain):
+                raise HTTPException(409, "Already linked with that server, or with one whose name is too similar. Unlink it first.")
+            forget_peer(db, pid)      # a half-finished earlier attempt: nothing from it may survive
             db.execute("INSERT INTO peers (id, domain, name, status, sip_pass_in, api_key_in_hash, created) "
                        "VALUES (?,?,?,?,?,?,?)", (pid, domain, domain, "pending", sip_in, token_hash(key_in), time.time()))
             db.commit()
             status, body = _call_peer(domain, "/api/peer/v1/link", {
                 "proto": PROTO, "code": code, "domain": DOMAIN, "name": DOMAIN,
                 "sip_password": sip_in, "api_key": key_in})
-            if status != 200 or not body.get("sip_password") or not body.get("api_key"):
+            if status != 200 or not valid_cred(body.get("sip_password")) or not valid_cred(body.get("api_key")):
                 db.execute("DELETE FROM peers WHERE id=?", (pid,))
                 db.commit()
-                why = body.get("detail") or f"no answer (HTTP {status})"
+                why = (body.get("detail") if status != 200 else "it sent credentials in an unexpected form") or f"no answer (HTTP {status})"
                 raise HTTPException(502, f"The other server did not accept the invite: {why}")
             db.execute("UPDATE peers SET status='active', name=?, sip_pass_out=?, api_key_out=? WHERE id=?",
                        (str(body.get("name") or domain)[:80], body["sip_password"], body["api_key"], pid))
@@ -458,8 +491,8 @@ def register(app, req_admin, apply_config, client_ip, get_user):
         domain = (req.domain or "").lower()
         if not valid_domain(domain) or domain == DOMAIN.lower():
             raise HTTPException(400, "Invalid server name")
-        if len(req.sip_password) < 20 or len(req.api_key) < 20:
-            raise HTTPException(400, "Credentials too short")
+        if not valid_cred(req.sip_password) or not valid_cred(req.api_key):
+            raise HTTPException(400, "Credentials must be 20 to 128 letters, digits, '-' or '_'")
         pid = slug(domain)
         now = time.time()
         db = get_db()
@@ -469,11 +502,16 @@ def register(app, req_admin, apply_config, client_ip, get_user):
                 raise HTTPException(403, "Invite is invalid, used or expired")
             # Prove the caller controls the name it claims: that name must recognise the key.
             status, body = _call_peer(domain, "/api/peer/v1/verify", api_key=req.api_key)
-            if status != 200 or (body.get("domain") or "").lower() != domain:
+            if status != 200 or (body.get("domain") or "").lower() != domain \
+                    or (body.get("issued_to") or "").lower() != DOMAIN.lower():
+                # issued_to stops a third server replaying a key that the named server gave to IT.
                 raise HTTPException(403, "Could not verify the calling server at that name")
+            old = db.execute("SELECT domain, status FROM peers WHERE id=?", (pid,)).fetchone()
+            if old and (old["status"] == "active" or old["domain"] != domain):
+                raise HTTPException(409, "Already linked with that server, or with one whose name is too similar. Unlink it first.")
+            forget_peer(db, pid)
             sip_in, key_in = secrets.token_urlsafe(24), secrets.token_urlsafe(32)
             db.execute("UPDATE peer_invites SET used=? WHERE code_hash=?", (now, inv["code_hash"]))
-            db.execute("DELETE FROM peers WHERE id=?", (pid,))
             db.execute("INSERT INTO peers (id, domain, name, status, sip_pass_in, sip_pass_out, api_key_in_hash, "
                        "api_key_out, created) VALUES (?,?,?,?,?,?,?,?,?)",
                        (pid, domain, (req.name or domain)[:80], "active", sip_in, req.sip_password,
@@ -488,8 +526,8 @@ def register(app, req_admin, apply_config, client_ip, get_user):
     def peer_verify(request: Request):
         db = get_db()
         try:
-            _peer_from_key(db, request)
-            return {"ok": True, "domain": DOMAIN, "proto": PROTO}
+            peer = _peer_from_key(db, request)
+            return {"ok": True, "domain": DOMAIN, "issued_to": peer["domain"], "proto": PROTO}
         finally:
             db.close()
 
@@ -676,10 +714,12 @@ def register(app, req_admin, apply_config, client_ip, get_user):
         try:
             peer = _peer_from_key(db, request)
             # Only a request THIS server sent can be approved by the other side.
-            row = db.execute("SELECT * FROM peer_connections WHERE local_ext=? AND peer_id=? AND remote_ext=? AND status='pending_out'",
-                             (msg.ext, peer["id"], msg.from_ext)).fetchone()
+            row = db.execute("SELECT * FROM peer_connections WHERE local_ext=? AND peer_id=? AND remote_ext=? "
+                             "AND status IN ('pending_out','active')", (msg.ext, peer["id"], msg.from_ext)).fetchone()
             if not row or peer["status"] != "active":
                 raise HTTPException(404, "No matching request")
+            if row["status"] == "active":
+                return {"ok": True}      # a repeat of an approval we already recorded
             db.execute("UPDATE peer_connections SET status='active' WHERE local_ext=? AND peer_id=? AND remote_ext=?",
                        (msg.ext, peer["id"], msg.from_ext))
             ensure_alias(db, peer["id"], msg.from_ext, row["remote_name"] or msg.from_name)
