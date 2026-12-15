@@ -29,6 +29,7 @@ val() { sed -n "s/^$1=//p" "$2" 2>/dev/null | head -1; }
 DOMAIN="$(val CURLYLINE_DOMAIN "$APP/config.env")"; IP="$(val CURLYLINE_PUBLIC_IP "$APP/config.env")"
 OLD_DOMAIN="$(val CURLYLINE_DOMAIN "$TMP/opt/curlyline/config.env")"; OLD_IP="$(val CURLYLINE_PUBLIC_IP "$TMP/opt/curlyline/config.env")"
 MOVED=0
+rm -f "$APP/data/first-login-pending"   # the restored logins are your own, not the installer's
 if [ -f "$TMP/opt/curlyline/data/provision-config.json" ]; then
   cp "$TMP/opt/curlyline/data/provision-config.json" "$APP/data/provision-config.json"
   if [ -n "$OLD_DOMAIN" ] && { [ "$OLD_DOMAIN" != "$DOMAIN" ] || [ "$OLD_IP" != "$IP" ]; }; then

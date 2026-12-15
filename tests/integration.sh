@@ -66,7 +66,7 @@ asterisk -rx 'pjsip show endpoints' | grep -q 'Endpoint:  111'
 
 step "First-run safety: random fallback box password, first-login marker, alerts off"
 ! grep -q "change-me-before" $APP/data/provision-config.json
-[ -f $APP/data/first-login-pending ]
+[ ! -f $APP/data/first-login-pending ]   # cleared by the restore earlier in this run
 python3 -c "import sys; sys.path.insert(0,'$APP'); import clalert; assert not clalert.configured(); assert clalert.send('s','b') == []"
 
 step "Uninstall"
