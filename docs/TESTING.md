@@ -4,7 +4,7 @@ Last full run: December 2026.
 
 ## Automated tests
 
-`python3 -m unittest discover -s tests` runs 32 tests with no Asterisk and no network. They cover:
+`python3 -m unittest discover -s tests` runs 33 tests with no Asterisk and no network. They cover:
 
 - The generated Asterisk configuration, compared against snapshot files.
 - Permission rules in the dial plan: who may call whom, quiet hours, and that post-permission entry points cannot be dialed directly by a phone.
@@ -34,6 +34,20 @@ Last full run: December 2026.
 | Backup, monitor, resync, certificate check, password reset scripts | Run without error |
 
 Bugs that test found and fixed: a Python package conflict on stock Ubuntu, the old SIP driver holding port 5060, the first admin account lacking admin rights, a repeat install deleting the saved first-login file, and a new server keeping Asterisk's sample configuration until the first phone was added.
+
+## Automated install test
+
+Every change to the repository is tested on GitHub on fresh Ubuntu 24.04 machines (`tests/integration.sh`), once as a cloud server with no domain and once as a home server behind a network address translator:
+
+- the installer runs to the end and every health check passes
+- a phone is added the way the admin app does it, the phone system loads it, and its box settings can be fetched with the secret address
+- a backup is made, the phone is deleted, the backup is restored and the phone is back
+- an update from the repository installs and passes the health check
+- a deliberately broken update is refused and the previous code is put back
+
+These machines have no public name, so certificates are skipped there. Certificates with the automatic name were tested by hand on real servers.
+
+Not tested for the home server mode: a real home router with forwarded ports, boxes in other houses reaching it, a real change of home address, and DuckDNS updates.
 
 ## Server links
 

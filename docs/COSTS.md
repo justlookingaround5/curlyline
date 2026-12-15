@@ -7,6 +7,7 @@ Prices change. Treat these as rough figures and check the current price before y
 | Item | Roughly | How often |
 |---|---|---|
 | A small cloud server | $4 to $6 | per month |
+| or a mini computer at home instead of the cloud server | around $150 | once |
 | One Grandstream HT801 box per house | $35 to $50 | once |
 | An ordinary corded or cordless home phone per house | $15 to $40, or one you already own | once |
 | A domain name (optional) | $10 to $15 | per year |
@@ -30,7 +31,7 @@ The good news is that the server can be the smallest one any provider sells. One
 - Ubuntu 24.04, 1 virtual CPU, 1 GB memory, a public IPv4 address.
 - Any provider works: DigitalOcean, Hetzner, Linode, Vultr and others. This project was built and tested on DigitalOcean.
 - Pick a region near the families who will use it. Distance adds delay to the audio.
-- A server at home (a Raspberry Pi, an old PC) can work but is not tested here. Your home address changes, your router needs ports opened, and every other house depends on your power and internet.
+- **Or a small computer in your own house.** A mini PC in the basement costs around $150 once instead of about $5 a month. It only works if your internet provider gives your house a real public address, you have to open ports on your router, and every other house depends on your power and internet. This mode is experimental. See `HOME-SERVER.md`.
 
 ## The box
 

@@ -16,6 +16,8 @@ A private phone network for a few houses. Each house gets a small box and an ord
 
 That is all. You do not need a domain name or a phone company account to start.
 
+Would you rather use a small computer in your own house than rent a server? That is possible but harder. Read `HOME-SERVER.md` first.
+
 ## What to tell Claude
 
 Open Claude Code on your computer in an empty folder and paste this, with your server's address filled in:

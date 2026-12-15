@@ -46,6 +46,10 @@ Things only the person can do: buy the domain, server, box and trunk; change DNS
 | Box never registers | Wrong Config Server Path, "Config Upgrade Via" not set to HTTPS, or the box's factory password was never changed. Then check `fail2ban-client status asterisk` for the house's address. |
 | Box registers but audio is one-way or drops | Home router interference. Change the phone's transport setting in the admin app. See `docs/HANDSETS-AND-NETWORKS.md`. |
 
+## A server in the person's house
+
+If they want to use a computer at home instead of a cloud server, read `docs/HOME-SERVER.md` with them first. Confirm their router's WAN address matches their public address (no CGNAT) before anything else; if it does not match, stop and recommend a cloud server. Use `sudo ./install.sh --home --domain <name> [--duckdns-token <token>]`. Only the person can set up port forwarding on their router.
+
 ## Updates and backups
 
 `sudo /opt/curlyline/scripts/update.sh` updates a server and rolls back if the health check fails. Backups are nightly; `scripts/restore.sh <file>` restores one. See `docs/BACKUP-RESTORE.md`. Copy a backup off the server before any risky change.

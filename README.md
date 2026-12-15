@@ -78,6 +78,7 @@ Working with an AI coding agent? Point it at [AGENTS.md](AGENTS.md).
 2. [Box setup](docs/BOX-SETUP.md): prepare an adapter box and get its first call working.
 3. [Handsets and home networks](docs/HANDSETS-AND-NETWORKS.md): which phones work, and which internet providers cause trouble.
 4. [Backups, restore and updates](docs/BACKUP-RESTORE.md): `scripts/update.sh`, nightly backups and `scripts/restore.sh`.
+5. [Running it on a computer at home](docs/HOME-SERVER.md): an experimental alternative to renting a server.
 
 Run the tests with:
 
