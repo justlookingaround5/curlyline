@@ -44,6 +44,7 @@ Every change to the repository is tested on GitHub on fresh Ubuntu 24.04 machine
 - a backup is made, the phone is deleted, the backup is restored and the phone is back
 - an update from the repository installs and passes the health check
 - a deliberately broken update is refused and the previous code is put back
+- the uninstall command removes the app and saves a final backup, and a fresh install restored from that backup has the phone again
 
 These machines have no public name, so certificates are skipped there. Certificates with the automatic name were tested by hand on real servers.
 

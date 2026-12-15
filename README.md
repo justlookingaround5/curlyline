@@ -15,6 +15,12 @@ The code runs one real system every day. Expect to read code, and expect to adap
 - **You run a server on the public internet.** You are responsible for patching it, backing it up, and paying for it.
 - **You pay for phone service.** Calls between houses are free. Calls to and from regular phone numbers go through a SIP trunk provider that bills you.
 
+<p>
+<img src="docs/img/parent-home.png" width="250" alt="The parent app: one family's phone, with ringing controls">
+<img src="docs/img/admin-checklist.png" width="250" alt="The admin app's getting-started checklist">
+<img src="docs/img/box-setup.png" width="250" alt="Step-by-step box setup with the exact values to enter">
+</p>
+
 ## What it does
 
 - Three-digit extensions between houses, with no reach to the outside world by default.
@@ -79,6 +85,9 @@ Working with an AI coding agent? Point it at [AGENTS.md](AGENTS.md).
 3. [Handsets and home networks](docs/HANDSETS-AND-NETWORKS.md): which phones work, and which internet providers cause trouble.
 4. [Backups, restore and updates](docs/BACKUP-RESTORE.md): `scripts/update.sh`, nightly backups and `scripts/restore.sh`.
 5. [Running it on a computer at home](docs/HOME-SERVER.md): an experimental alternative to renting a server.
+6. [When something is not working](docs/TROUBLESHOOTING.md): plain-language fixes, starting from what you see or hear.
+
+To remove it again: `sudo /opt/curlyline/scripts/uninstall.sh --yes`. It saves a final backup first.
 
 Run the tests with:
 

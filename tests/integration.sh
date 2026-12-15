@@ -64,4 +64,23 @@ bash $APP/scripts/doctor.sh
 grep -q '^0000000' $APP/INSTALLED-VERSION || { echo "Version marker changed after a rollback"; exit 1; }
 asterisk -rx 'pjsip show endpoints' | grep -q 'Endpoint:  111'
 
+step "Uninstall"
+bash $APP/scripts/uninstall.sh | grep -q "Nothing was changed"
+[ -d $APP ]
+bash $APP/scripts/uninstall.sh --yes
+[ ! -d $APP ]
+ls /root/curlyline-final-backup-*.tar.gz >/dev/null
+! systemctl is-active -q curlyline-admin
+! systemctl is-active -q asterisk
+[ ! -f /etc/cron.d/curlyline ] && [ ! -f /etc/nginx/sites-enabled/curlyline ]
+systemctl is-active -q nginx
+ufw status | grep -q "Status: active"
+! ufw status | grep -q "5060/udp"
+
+step "Reinstall and restore the final backup"
+bash "$SRC/install.sh" --ip 203.0.113.10 --no-tls >/dev/null
+bash $APP/scripts/restore.sh "$(ls -1t /root/curlyline-final-backup-*.tar.gz | head -1)" >/dev/null
+asterisk -rx 'pjsip show endpoints' | grep -q 'Endpoint:  111'
+bash $APP/scripts/doctor.sh
+
 echo; echo "ALL INTEGRATION CHECKS PASSED ($MODE)"
