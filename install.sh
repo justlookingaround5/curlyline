@@ -150,7 +150,10 @@ cp "$APP/deploy/nginx-proxy-snippet.conf" /etc/nginx/snippets/curlyline-proxy.co
 [ -f /etc/nginx/sites-available/curlyline ] || sed "s/example\.com/$DOMAIN/g" "$APP/deploy/nginx.sample.conf" > /etc/nginx/sites-available/curlyline
 ln -sf /etc/nginx/sites-available/curlyline /etc/nginx/sites-enabled/curlyline
 rm -f /etc/nginx/sites-enabled/default
-nginx -t -q && systemctl reload nginx
+nginx -t -q
+systemctl enable -q nginx
+# Reload if it is running; start it if this machine had it installed but stopped.
+systemctl reload nginx 2>/dev/null || systemctl restart nginx
 if [ "$TLS" = 1 ]; then
   if [ -n "$EMAIL" ]; then CB_EMAIL="-m $EMAIL"; else CB_EMAIL="--register-unsafely-without-email"; fi
   if ! certbot --nginx --non-interactive --agree-tos $CB_EMAIL --redirect \

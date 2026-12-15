@@ -8,6 +8,9 @@ SRC="$(cd "$(dirname "$0")/.." && pwd)"; APP=/opt/curlyline
 step() { echo; echo "######## $*"; }
 api() { curl -fsS -H "content-type: application/json" ${TOKEN:+-H "Authorization: Bearer $TOKEN"} "$@"; }
 
+# CI images ship other web servers that hold port 80; a fresh server has none.
+systemctl disable --now apache2 2>/dev/null || true
+
 step "Install ($MODE)"
 if [ "$MODE" = home ]; then
   bash "$SRC/install.sh" --home --domain ci-home.example.test --no-tls
