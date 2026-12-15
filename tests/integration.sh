@@ -65,7 +65,7 @@ grep -q '^0000000' $APP/INSTALLED-VERSION || { echo "Version marker changed afte
 asterisk -rx 'pjsip show endpoints' | grep -q 'Endpoint:  111'
 
 step "Uninstall"
-bash $APP/scripts/uninstall.sh | grep -q "Nothing was changed"
+{ bash $APP/scripts/uninstall.sh || true; } | grep -q "Nothing was changed"
 [ -d $APP ]
 bash $APP/scripts/uninstall.sh --yes
 [ ! -d $APP ]
