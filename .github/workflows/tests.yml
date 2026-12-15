@@ -20,3 +20,22 @@ jobs:
           for f in install.sh scripts/*.sh deploy/*.sh; do bash -n "$f"; done
       - name: Python files compile
         run: python -m compileall -q *.py scripts
+
+  install:
+    # Installs for real on a throwaway machine, then adds a phone, backs up, restores,
+    # updates and checks that a broken update is rolled back.
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [cloud, home]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install, add a phone, back up, restore, update
+        run: sudo bash tests/integration.sh ${{ matrix.mode }} "${{ github.head_ref || github.ref_name }}"
+      - name: Logs on failure
+        if: failure()
+        run: |
+          sudo journalctl -u curlyline-admin -n 60 --no-pager || true
+          sudo journalctl -u asterisk -n 40 --no-pager || true
+          sudo tail -40 /var/log/asterisk/messages.log || true

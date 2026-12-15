@@ -22,6 +22,7 @@ import urllib.request
 from fastapi import HTTPException, Depends, Request
 from pydantic import BaseModel
 
+import clcore
 from clcore import get_db, token_hash, acmd, DOMAIN, APP_URL
 
 PROTO = 1
@@ -164,7 +165,7 @@ def gen_peers_pjsip(db):
         return ""
     me = slug(DOMAIN)
     out = [
-        f"\n[{PEER_TRANSPORT}]\ntype=transport\nprotocol=tls\nbind=0.0.0.0:{PEER_PORT}\n"
+        f"\n[{PEER_TRANSPORT}]\ntype=transport\nprotocol=tls\nbind=0.0.0.0:{PEER_PORT}\n{clcore.nat_lines()}"
         f"cert_file=/etc/asterisk/keys/fullchain.pem\npriv_key_file=/etc/asterisk/keys/privkey.pem\n"
         f"method=tlsv1_2\nca_list_file={CA_BUNDLE}\nverify_server=yes\n"
     ]

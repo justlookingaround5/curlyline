@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""CurlyLine backup — snapshots DB + configs, keeps 14 local copies,
-and emails an off-box copy via the existing Gmail API creds.
+"""CurlyLine backup: a consistent copy of the database and settings, 14 kept on the server.
+If Gmail alert credentials and /root/.backup_pass exist, an encrypted copy is also emailed.
 
-Run nightly via cron. Manual run: python3 backup.py
+Runs nightly from cron. By hand: sudo python3 /opt/curlyline/scripts/backup.py
+Restore with scripts/restore.sh. See docs/BACKUP-RESTORE.md.
 """
 import os
 import subprocess
@@ -28,53 +29,36 @@ KEEP = 14
 # Files to capture for a full restore (skip if missing).
 EXTRA_FILES = [
     DATA / "provision-config.json",
+    DATA.parent / "config.env",
+    DATA.parent / "INSTALLED-VERSION",
     # gmail-oauth.json deliberately EXCLUDED — a backup must never carry the credential used
     # to deliver it (one mailbox compromise would otherwise = total system compromise).
+    # The rest is for reference when rebuilding; restore.sh does not put these back.
     Path("/etc/asterisk/pjsip.conf"),
     Path("/etc/asterisk/extensions.conf"),
-    Path("/etc/asterisk/voicemail.conf"),
-    Path("/etc/asterisk/http.conf"),
     Path("/etc/asterisk/modules.conf"),
     Path("/etc/asterisk/pjsip_notify.conf"),
-    Path("/etc/nginx/sites-available/curlyline-co"),
+    Path("/etc/nginx/sites-available/curlyline"),
     Path("/etc/fail2ban/jail.local"),
-    Path("/opt/curlyline/server.py"),
-    # Rebuild bits — so a bare droplet can be brought back without DO snapshots:
     Path("/etc/systemd/system/curlyline-admin.service"),
-    Path("/etc/cron.d/curlyline-monitor"),
-    Path("/etc/cron.d/curlyline-backup"),
-    Path("/usr/local/bin/onboard-box"),
-    Path("/usr/local/bin/check-box"),
-    Path("/usr/local/bin/resync-box"),
+    Path("/etc/cron.d/curlyline"),
 ]
 
 
 def gen_manifest():
-    """A 'how to rebuild' manifest: versions + key packages to reinstall."""
     def run(cmd):
         try:
             return subprocess.run(cmd, capture_output=True, text=True, timeout=20).stdout.strip()
         except Exception as e:
             return f"(error: {e})"
-    pkgs = run(["dpkg-query", "-W", "-f=${Package} ${Version}\n",
-                "asterisk", "nginx", "certbot", "python3-certbot-nginx",
-                "fail2ban", "sqlite3", "python3", "python3-pip"])
     return (
-        "CurlyLine — REBUILD MANIFEST\n"
-        f"Generated: {datetime.now():%Y-%m-%d %H:%M:%S}\n"
-        f"Server: (see CURLYLINE_PUBLIC_IP)\n\n"
+        "CurlyLine backup\n"
+        f"Made: {datetime.now():%Y-%m-%d %H:%M:%S}\n"
         f"Asterisk: {run(['asterisk', '-V'])}\n"
         f"Python:   {run(['python3', '--version'])}\n\n"
-        "Service (curlyline-admin) runs:\n"
-        "  /usr/bin/python3 -m uvicorn server:app --host 0.0.0.0 --port 8080\n"
-        "  (WorkingDirectory=/opt/curlyline)\n\n"
-        "Key packages to apt-install on a fresh droplet:\n"
-        f"{pkgs}\n\n"
-        "FastAPI deps: pip3 install fastapi uvicorn pydantic\n\n"
-        "REBUILD STEPS: see docs/BUILD-GUIDE.md, 'Rebuilding from a backup'.\n"
-        "TLDR: provision Ubuntu droplet -> apt install the packages above ->\n"
-        "untar this backup over / -> systemctl daemon-reload + enable curlyline-admin ->\n"
-        "certbot --nginx for the 3 hostnames -> point your DNS A records at the new IP.\n"
+        "To restore: install CurlyLine on a server (install.sh), copy this file to it, then run\n"
+        "  sudo /opt/curlyline/scripts/restore.sh <this file>\n"
+        "See docs/BACKUP-RESTORE.md.\n"
     )
 
 
@@ -105,18 +89,15 @@ def make_tarball():
     with tempfile.TemporaryDirectory() as tmp:
         db_snap = Path(tmp) / "curlyline.db"
         snapshot_db(db_snap)
-        manifest = Path(tmp) / "REBUILD-MANIFEST.txt"
+        manifest = Path(tmp) / "README.txt"
         manifest.write_text(gen_manifest())
         with tarfile.open(path, "w:gz") as tar:
             tar.add(db_snap, arcname="data/curlyline.db")
-            tar.add(manifest, arcname="REBUILD-MANIFEST.txt")
+            tar.add(manifest, arcname="README.txt")
             for f in EXTRA_FILES:
                 if f.exists():
                     tar.add(f, arcname=str(f).lstrip("/"))
-            # scripts directory
-            scripts = Path("/opt/curlyline/scripts")
-            if scripts.exists():
-                tar.add(scripts, arcname="opt/curlyline/scripts")
+    os.chmod(path, 0o600)   # holds every phone's password
     return path
 
 

@@ -60,11 +60,14 @@ The app owns Asterisk's `pjsip.conf` and `extensions.conf`. Every change in the 
 
 ## Getting started
 
-On a fresh Ubuntu 24.04 server with your domain pointed at it:
+Not technical? Read [docs/START-HERE.md](docs/START-HERE.md). It lists what to buy and gives you a prompt to hand to Claude. For prices, and for why this needs an always-on server, see [docs/COSTS.md](docs/COSTS.md).
+
+On a fresh Ubuntu 24.04 server:
 
 ```
 git clone https://github.com/justlookingaround5/curlyline.git && cd curlyline
-sudo ./install.sh --domain example.com
+sudo ./install.sh                          # free automatic name, no domain needed
+sudo ./install.sh --domain example.com    # or your own domain, already pointed at the server
 ```
 
 The installer prints your first login and runs a health check. Run `sudo scripts/doctor.sh` at any time to repeat the check.
@@ -74,6 +77,8 @@ Working with an AI coding agent? Point it at [AGENTS.md](AGENTS.md).
 1. [Build guide](docs/BUILD-GUIDE.md): what the installer does, step by step, and how to do it by hand.
 2. [Box setup](docs/BOX-SETUP.md): prepare an adapter box and get its first call working.
 3. [Handsets and home networks](docs/HANDSETS-AND-NETWORKS.md): which phones work, and which internet providers cause trouble.
+4. [Backups, restore and updates](docs/BACKUP-RESTORE.md): `scripts/update.sh`, nightly backups and `scripts/restore.sh`.
+5. [Running it on a computer at home](docs/HOME-SERVER.md): an experimental alternative to renting a server.
 
 Run the tests with:
 

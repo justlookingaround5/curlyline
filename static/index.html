@@ -625,7 +625,7 @@ function renderHome(){
   // Family-only warmth: a first-name greeting + a coil-cord divider (motif as a throughline).
   const greeting=!isAdmin?h('div',{className:'greet'},h('h2',null,'Hi '+((S.user.name||'').trim().split(' ')[0]||'there')+' 👋')):null;
   const coilDiv=!isAdmin?h('div',{className:'coil-divider','aria-hidden':'true'}):null;
-  return h('div',{className:'page fade-in'},greeting,welcome,staleBanner,banner,...sections,coilDiv,note911);
+  return h('div',{className:'page fade-in'},greeting,welcome,staleBanner,banner,renderSetupChecklist(),...sections,coilDiv,note911);
 }
 
 function renderConnections(){
@@ -841,7 +841,7 @@ function renderSettings(){
               :(f.id!==(S.user?.family_id||''))?h('button',{className:'btn btn-sm btn-ghost',style:{color:'var(--orange)'},onClick:()=>offboardFamily(f)},'Offboard'):null))))),
     // Phones with family dropdown
     section('phones','Phones','('+S.phones.length+')',
-      [h('button',{className:'btn btn-sm btn-primary',onClick:()=>{S.modal='phone';render()}},'+ Add')],
+      [h('button',{className:'btn btn-sm btn-primary',onClick:openPhoneWizard},'+ Add')],
       ()=>S.phones.map(p=>h('div',{className:'phone-item',style:{flexDirection:'column',alignItems:'stretch'}},
         h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center'}},
           h('div',{className:'phone-left'},h('div',{className:'phone-avatar'+(p.status==='online'?' online':'')},p.id),h('div',null,h('div',{className:'phone-name'},p.name),h('div',{className:'phone-ext'},'Ext. '+p.id),p.virtual?null:h('button',{className:'btn btn-sm btn-ghost',style:{fontSize:'10px',padding:'2px 8px',marginTop:'2px'},onClick:e=>{e.stopPropagation();revealSecret(p.id)}},'🔑 Secret'))),
@@ -957,6 +957,101 @@ function printCallingCard(){
   window.print();
 }
 
+// ---- Add-a-phone wizard, live box status and the first-run checklist ----
+function suggestExt(famId){
+  const used=new Set(S.phones.map(p=>p.id));
+  const mine=S.phones.filter(p=>famId&&p.family_id===famId&&!p.virtual).map(p=>p.id).sort();
+  if(mine.length){const pre=mine[0].slice(0,2);for(let i=1;i<=9;i++){if(!used.has(pre+i))return pre+i}}
+  const blocks=new Set(S.phones.map(p=>p.id.slice(0,2)));
+  for(const d of [1,2,3,4,5,6,7,9]){if(!blocks.has(''+d+d))return ''+d+d+d}
+  for(let n=120;n<800;n+=10){if(!blocks.has((''+n).slice(0,2)))return ''+(n+1)}
+  return '';
+}
+function openPhoneWizard(){
+  const fam=S.families.length===1?S.families[0].id:(S.families.length?'':'__new');
+  S.wiz={name:'',family:fam,newFamily:'',ext:suggestExt(fam),extTouched:false,mac:'',v2:false,err:'',busy:false};
+  S.modal='addphone';render();
+}
+function randSecret(){const a=new Uint8Array(18);crypto.getRandomValues(a);return 'Aa1'+Array.from(a,b=>'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b%56]).join('')}
+async function submitPhoneWizard(){
+  const w=S.wiz;const mac=w.mac.toLowerCase().replace(/[^0-9a-f]/g,'');
+  const fail=m=>{w.err=m;w.busy=false;render()};
+  if(!w.name.trim())return fail('Give the phone a name, like “Smith Kids”.');
+  if(!/^\d{3}$/.test(w.ext))return fail('The number must be 3 digits.');
+  if(S.phones.some(p=>p.id===w.ext))return fail('Number '+w.ext+' is already used.');
+  if(w.family==='__new'&&!w.newFamily.trim())return fail('Enter the family’s name.');
+  if(!w.family)return fail('Choose a family.');
+  if(mac.length!==12)return fail('The MAC address is 12 letters and numbers. It is printed on the label under the box.');
+  w.busy=true;w.err='';render();
+  let famId=w.family;
+  if(famId==='__new'){const f=await api('/families',{method:'POST',body:JSON.stringify({name:w.newFamily.trim()})});if(!f||!f.id)return fail('Could not create the family. The name may already be used.');famId=f.id;w.family=famId}
+  const made=await api('/phones',{method:'POST',body:JSON.stringify({id:w.ext,name:w.name.trim(),sip_password:randSecret(),family_id:famId,mac})});
+  if(!made||!made.ok){await loadAll();S.modal='addphone';return fail('Could not add the phone. Try a different number.')}
+  const r=await api('/phones/'+w.ext+'/onboard',{method:'POST',body:JSON.stringify({mac,v2:w.v2})});
+  await loadAll();
+  if(!r||!r.ok){S.modal=null;render();toast('The phone was added, but its box settings could not be made. Open the Boxes tab and choose Onboard.');return}
+  startBoxWatch(w.ext,r,made.login);
+}
+function startBoxWatch(pid,result,login){
+  const p=S.phones.find(x=>x.id===pid)||{};
+  S.onboardPid=pid;S.onboardResult=result;S.onboardLogin=login||null;S.onboardBase=p.last_provisioned||0;S.modal='onboard';render();
+  clearInterval(S.boxWatch);
+  S.boxWatch=setInterval(async()=>{
+    if(S.modal!=='onboard'||!S.onboardResult){clearInterval(S.boxWatch);return}
+    const b=await api('/bootstrap');if(b&&S.modal==='onboard'&&S.onboardResult){applyBootstrap(b);render()}
+  },6000);
+}
+function renderBoxSteps(){
+  const r=S.onboardResult,pid=S.onboardPid,p=S.phones.find(x=>x.id===pid)||{};
+  const fetched=(p.last_provisioned||0)>(S.onboardBase||0);
+  const online=fetched&&p.status==='online';
+  const dim={fontSize:'12px',color:'var(--textDim)'};
+  const step=(n,title,...body)=>h('div',{style:{display:'flex',gap:'10px',padding:'9px 0',borderBottom:'1px solid var(--border)'}},
+    h('div',{style:{flex:'0 0 22px',height:'22px',borderRadius:'50%',background:'var(--card2)',textAlign:'center',fontSize:'12px',lineHeight:'22px',fontWeight:'700'}},''+n),
+    h('div',{style:{flex:'1',minWidth:'0'}},h('div',{style:{fontWeight:'600',fontSize:'13px'}},title),...body));
+  const state=(ok,waiting,done)=>h('div',{style:{display:'flex',gap:'8px',alignItems:'center',padding:'6px 0',fontSize:'13px',color:ok?'var(--green, #3fb950)':'var(--textDim)'}},h('span',null,ok?'✅':'⏳'),h('span',null,ok?done:waiting));
+  const login=S.onboardLogin;
+  return h('div',{className:'modal'},
+    h('h2',null,online?'✅ '+r.name+' is working':'Set up the box for '+r.name+' ('+pid+')'),
+    h('p',{style:{...dim,margin:'0 0 6px'}},'Do this once, at your own house, on the same home network as the box. After that the box looks after itself.'),
+    step(1,'Plug it in',h('div',{style:dim},'Power, a network cable to your router, and a phone into the box’s PHONE port. Wait 3 minutes.')),
+    step(2,'Find the box’s address',h('div',{style:dim},'Pick up the phone and dial *** then 02. A voice reads out an address like 192.168.1.50.')),
+    step(3,'Open the box’s settings page',h('div',{style:dim},'In a browser, go to http:// followed by that address. Sign in as admin with the password printed on the box’s label. If it asks you to choose a new password, choose one with a capital letter, a small letter and a number.')),
+    step(4,'Enter these under Maintenance → Upgrade and Provisioning',
+      kvRow('Config Server Path',r.config_server_path,true),
+      kvRow('Config Upgrade Via','HTTPS',false),
+      kvRow('Firmware Upgrade Via','HTTPS',false),
+      kvRow('Automatic Upgrade','Yes, check every 60 minutes',false),
+      h('div',{style:{...dim,marginTop:'4px'}},'“Config Upgrade Via” is easy to miss, and nothing works without it.')),
+    step(5,'Save and Apply, then Reboot the box',h('div',{style:dim},'This page updates by itself when the box checks in. It usually takes 2 to 3 minutes.')),
+    h('div',{style:{background:'var(--card2)',borderRadius:'8px',padding:'8px 12px',marginTop:'10px'}},
+      state(fetched,'Waiting for the box to collect its settings…','The box collected its settings.'),
+      state(online,'Waiting for the phone to come online…','The phone is online. Pick it up: you should hear a dial tone.')),
+    login?h('div',{style:{marginTop:'10px'}},h('div',{style:{...dim,marginBottom:'2px'}},'A parent login for this phone was created. It is shown only now.'),kvRow('Username',login.username,true),kvRow('Password',login.password,true)):null,
+    h('details',{style:{marginTop:'10px'}},h('summary',{style:{...dim,cursor:'pointer'}},'Details for troubleshooting'),
+      kvRow('Box admin password after setup',r.admin_pw,true),kvRow('SIP password',r.sip_password,true),kvRow('Box type',r.v2?'V2':'Original',false)),
+    h('div',{className:'modal-actions'},h('button',{className:'btn btn-primary',onClick:()=>{clearInterval(S.boxWatch);S.modal=null;S.onboardResult=null;S.onboardLogin=null;loadAll()}},online?'Done':'Close (you can come back from the Boxes tab)')));
+}
+function renderSetupChecklist(){
+  if(S.user?.role!=='admin'||localStorage.getItem('cl_setup_hidden'))return null;
+  const real=S.phones.filter(p=>!p.virtual);
+  const steps=[
+    ['Add your first phone',real.length>=1,'Add a phone',openPhoneWizard],
+    ['Set up its box',real.some(p=>p.last_provisioned),'Show me how',()=>{const p=real.find(x=>!x.last_provisioned)||real[0];if(p){S.modal='onboard';S.onboardPid=p.id;S.onboardMac=p.mac||'';S.onboardResult=null;render()}}],
+    ['See the phone come online',real.some(p=>p.status==='online'),null,null],
+    ['Add a second phone',real.length>=2,'Add a phone',openPhoneWizard],
+    ['Make a test call between them',(S.calls||[]).length>0,null,null],
+  ];
+  if(steps.every(x=>x[1])){return null}
+  const next=steps.findIndex(x=>!x[1]);
+  return h('div',{className:'card',style:{borderColor:'var(--warm)'}},
+    h('div',{className:'card-title'},h('span',null,'🚀 Getting started'),h('button',{'aria-label':'Hide checklist',style:{background:'none',border:'none',color:'var(--textDim)',fontSize:'18px',cursor:'pointer'},onClick:()=>{localStorage.setItem('cl_setup_hidden','1');render()}},'×')),
+    ...steps.map((x,i)=>h('div',{style:{display:'flex',alignItems:'center',gap:'10px',padding:'8px 0',borderBottom:i<steps.length-1?'1px solid var(--border)':'none',opacity:x[1]?'.6':'1'}},
+      h('span',null,x[1]?'✅':(i===next?'👉':'○')),
+      h('span',{style:{flex:'1',fontSize:'14px',textDecoration:x[1]?'line-through':'none'}},x[0]),
+      (!x[1]&&x[2]&&(i===next||(real.length>=1&&x[3]===openPhoneWizard)))?h('button',{className:'btn btn-sm '+(i===next?'btn-primary':'btn-ghost'),onClick:x[3]},x[2]):null)),
+    h('div',{style:{fontSize:'12px',color:'var(--textDim)',marginTop:'8px'}},'Phones in the same family can call each other straight away. Phones in different families need a connection, on the Connect tab.'));
+}
 function kvRow(label,val,mono){
   return h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'8px',padding:'7px 0',borderBottom:'1px solid var(--border)'}},
     h('span',{style:{fontSize:'11px',color:'var(--textDim)',flexShrink:0}},label),
@@ -1109,28 +1204,44 @@ function renderModal(){
             .then(r=>{if(r&&r.ok){S.modal=null;loadAll()}else alert('Could not add — check the extension is 3 unused digits, the number is 10 digits, and at least one caller is picked.')})
         }},'Add Contact')));
   }
+  else if(S.modal==='addphone'&&S.wiz){
+    const w=S.wiz;const lab={fontSize:'12px',color:'var(--textDim)'};
+    const famSel=h('select',{className:'input',onChange:e=>{w.family=e.target.value;if(!w.extTouched)w.ext=suggestExt(w.family);render()}},
+      S.families.length?h('option',{value:''},'Choose…'):null,...S.families.map(f=>h('option',{value:f.id},f.name)),h('option',{value:'__new'},'A new family…'));
+    famSel.value=w.family;
+    const v2=h('input',{type:'checkbox',onChange:e=>{w.v2=e.target.checked}});v2.checked=w.v2;
+    content=h('div',{className:'modal'},
+      h('h2',null,'Add a phone'),
+      h('p',{style:{...lab,margin:'0 0 8px'}},'Have the Grandstream box in front of you. You need the MAC address from the label underneath.'),
+      h('label',null,'Name for this phone'),
+      h('input',{className:'input',placeholder:'Smith Kids',value:w.name,onInput:e=>{w.name=e.target.value}}),
+      h('label',null,'Family'),famSel,
+      w.family==='__new'?h('input',{className:'input',placeholder:'Family name, like Smith',value:w.newFamily,onInput:e=>{w.newFamily=e.target.value}}):null,
+      h('label',null,'Number other phones dial to reach it'),
+      h('input',{className:'input',inputmode:'numeric',maxlength:'3',value:w.ext,onInput:e=>{w.ext=e.target.value.trim();w.extTouched=true}}),
+      h('div',{style:lab},'Three digits. Each family gets its own block, so the Smiths might be 111 and 112 and the Joneses 222.'),
+      h('label',null,'Box MAC address'),
+      h('input',{className:'input',placeholder:'00:0B:82:12:34:56',value:w.mac,onInput:e=>{w.mac=e.target.value}}),
+      h('label',{style:{display:'flex',gap:'8px',alignItems:'center',margin:'8px 0'}},v2,'The label says V2 (HT801 V2 or HT802 V2)'),
+      w.err?h('div',{role:'alert',style:{color:'var(--orange)',fontSize:'13px',margin:'6px 0'}},w.err):null,
+      h('div',{className:'modal-actions'},
+        h('button',{className:'btn btn-ghost',onClick:()=>{S.modal=null;S.wiz=null;render()}},'Cancel'),
+        h('button',{className:'btn btn-primary',disabled:w.busy?'':null,onClick:submitPhoneWizard},w.busy?'Adding…':'Add phone and show box settings')));
+  }
   else if(S.modal==='onboard'){
     const pid=S.onboardPid;const p=S.phones.find(x=>x.id===pid)||{};let mac=S.onboardMac||'';
     if(S.onboardResult){
-      const r=S.onboardResult;
-      content=h('div',{className:'modal'},
-        h('h2',null,'✅ '+r.name+' ready'),
-        h('p',{style:{fontSize:'12px',color:'var(--textDim)',margin:'0 0 10px'}},'Enter these on the box’s web page (http://<box-IP>), then Save & Reboot. The box admin login becomes the new device pw after it provisions.'),
-        kvRow('Config Server Path',r.config_server_path,true),
-        kvRow('Upgrade Via','HTTPS',false),
-        kvRow('Box login (now)',r.current_box_login,true),
-        kvRow('New SIP password',r.sip_password,true),
-        kvRow('New device admin pw',r.admin_pw,true),
-        h('div',{className:'modal-actions'},h('button',{className:'btn btn-primary',onClick:()=>{S.modal=null;S.onboardResult=null;loadAll()}},'Done')));
+      content=renderBoxSteps();
     }else{
       content=h('div',{className:'modal'},
         h('h2',null,'Onboard '+(p.name||('Ext '+pid))),
-        h('p',{style:{fontSize:'12px',color:'var(--textDim)',margin:'0 0 8px'}},'Sets the MAC, generates strong secrets, reloads the PBX, and shows the exact settings to enter on the box. An off-box backup runs automatically.'),
-        h('label',null,'Box MAC address'),
+        h('p',{style:{fontSize:'12px',color:'var(--textDim)',margin:'0 0 8px'}},'Makes new passwords for this box and shows the settings to type into it. If the box is already working it goes offline until it collects them.'),
+        h('label',null,'Box MAC address (on the label under the box)'),
         h('input',{className:'input',placeholder:'00:0b:82:xx:xx:xx',value:mac,onInput:e=>mac=e.target.value}),
+        h('label',{style:{display:'flex',gap:'8px',alignItems:'center',margin:'8px 0'}},(()=>{const c=h('input',{type:'checkbox',onChange:e=>{S.onboardV2=e.target.checked}});c.checked=!!S.onboardV2;return c})(),'The label says V2'),
         h('div',{className:'modal-actions'},
           h('button',{className:'btn btn-ghost',onClick:()=>{S.modal=null;render()}},'Cancel'),
-          h('button',{className:'btn btn-primary',onClick:()=>{if(!mac.trim()){alert('Enter the box MAC address');return}api('/phones/'+pid+'/onboard',{method:'POST',body:JSON.stringify({mac:mac.trim()})}).then(r=>{if(r&&r.ok){S.onboardResult=r;render()}else{alert('Onboard failed')}})}},'Generate & Provision')));
+          h('button',{className:'btn btn-primary',onClick:()=>{if(!mac.trim()){alert('Enter the box MAC address');return}api('/phones/'+pid+'/onboard',{method:'POST',body:JSON.stringify({mac:mac.trim(),v2:!!S.onboardV2})}).then(r=>{if(r&&r.ok){startBoxWatch(pid,r,null)}else{alert('Could not make the box settings.')}})}},'Show the box settings')));
     }
   }
   else if(S.modal==='famwiz'){

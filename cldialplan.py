@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import threading
+import clcore
 import clpeer
 from clcore import (
     DEFAULT_TZ,
@@ -60,7 +61,9 @@ def gen_telnyx_pjsip(pstn):
 def gen_pjsip(db):
     phones = db.execute("SELECT * FROM phones").fetchall()
     fwd_exts = pstn_forward_exts(db)
-    s = [TRANSPORT_HEADER]
+    # Behind a home router, every listener needs to know the public address.
+    nat = clcore.nat_lines()
+    s = [re.sub(r"(?m)^(bind=.*\n)", lambda m: m.group(1) + nat, TRANSPORT_HEADER) if nat else TRANSPORT_HEADER]
     for p in phones:
         if p["id"] in fwd_exts and not p["webrtc"]:
             # Virtual PSTN-forward ext (e.g. "Grandma Cell" 556): a dialable name only —

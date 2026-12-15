@@ -14,7 +14,7 @@ Tell the person plainly, and get their acknowledgement:
 
 Ask for these up front. Do not guess any of them.
 
-1. A domain name they control, and access to its DNS settings.
+1. Whether they have a domain name. It is optional: without one the installer uses a free automatic name (`<ip>.sslip.io`). Tell them the trade-off in `docs/BACKUP-RESTORE.md` (the automatic name changes if the server's address ever changes, and every box must then be re-pointed).
 2. A fresh Ubuntu 24.04 server with a public IPv4 address (1 GB of memory is enough) and root SSH access by key.
 3. Whether they want calls to and from regular phone numbers. If yes, they need a SIP trunk account; that costs money and is their purchase to make.
 4. Which Grandstream box they have (HT801 or HT802, and whether the label says V2) and its MAC address.
@@ -23,13 +23,13 @@ Things only the person can do: buy the domain, server, box and trunk; change DNS
 
 ## Steps
 
-1. **DNS.** Have them create A records for `@`, `www`, `app` and `provision`, all pointing at the server. Verify each one resolves to the server's address before continuing. Certificates fail if any is missing.
-2. **Install.** On the server, clone this repo and run `sudo ./install.sh --domain <their domain>`. It is safe to run again.
+1. **DNS, only with their own domain.** Have them create A records for `@`, `www`, `app` and `provision`, all pointing at the server. Verify each one resolves to the server's address before continuing. Certificates fail if any is missing.
+2. **Install.** On the server, clone this repo and run `sudo ./install.sh --domain <their domain>`, or `sudo ./install.sh` with no domain for the automatic name. It is safe to run again.
 3. **Check.** Every line of `sudo scripts/doctor.sh` must say `ok`. Fix failures before moving on; see the table below.
 4. **First login.** The installer prints the admin password and saves it in `/root/curlyline-first-login.txt`. Have the person sign in at `https://app.<domain>`, change the password, then delete that file.
 5. **Fallback box password.** In the admin app's box settings, have them change the fallback box password from its placeholder.
-6. **First phone.** Add a phone in the admin app. Extensions are three digits; leave gaps between families (111, 222, ...).
-7. **Box.** Follow `docs/BOX-SETUP.md`. Run `python3 scripts/onboard-box.py <ext> <mac>` and give the person the Config Server Path it prints. For V2 hardware, add the MAC (lowercase, no separators) to `v2_macs` in `data/provision-config.json`.
+6. **First phone and box.** Have the person follow the Getting started checklist on the admin app's home screen. "Add a phone" asks for a name, family, number and the box's MAC address (and whether the label says V2), then shows the exact values to type into the box and updates by itself when the box checks in. `docs/BOX-SETUP.md` has the same steps with more detail.
+7. **Or from the command line.** `python3 scripts/onboard-box.py <ext> <mac>` prints the Config Server Path for a phone that already exists.
 8. **Verify.** `python3 scripts/check-box.py <ext>` must report the box registered. Then add a second phone, connect the two in the admin app, and have the person place a call.
 9. **Trunk, only if wanted.** See step 9 of `docs/BUILD-GUIDE.md`. Have them set spending limits at the provider before you enable outbound calling.
 
@@ -45,6 +45,14 @@ Things only the person can do: buy the domain, server, box and trunk; change DNS
 | Box registered, calls say "not in service" | No active connection between the two phones. |
 | Box never registers | Wrong Config Server Path, "Config Upgrade Via" not set to HTTPS, or the box's factory password was never changed. Then check `fail2ban-client status asterisk` for the house's address. |
 | Box registers but audio is one-way or drops | Home router interference. Change the phone's transport setting in the admin app. See `docs/HANDSETS-AND-NETWORKS.md`. |
+
+## A server in the person's house
+
+If they want to use a computer at home instead of a cloud server, read `docs/HOME-SERVER.md` with them first. Confirm their router's WAN address matches their public address (no CGNAT) before anything else; if it does not match, stop and recommend a cloud server. Use `sudo ./install.sh --home --domain <name> [--duckdns-token <token>]`. Only the person can set up port forwarding on their router.
+
+## Updates and backups
+
+`sudo /opt/curlyline/scripts/update.sh` updates a server and rolls back if the health check fails. Backups are nightly; `scripts/restore.sh <file>` restores one. See `docs/BACKUP-RESTORE.md`. Copy a backup off the server before any risky change.
 
 ## Rules
 

@@ -52,6 +52,19 @@ GMAIL_CONFIG = DATA_DIR / "gmail-oauth.json"
 PUBLIC_IP = os.environ.get("CURLYLINE_PUBLIC_IP", "203.0.113.10")
 DOMAIN = os.environ.get("CURLYLINE_DOMAIN", "example.com")
 APP_URL = os.environ.get("CURLYLINE_APP_URL", f"https://app.{DOMAIN}")
+# Home servers only: the home network's address range(s), comma separated (e.g. 192.168.1.0/24).
+# When set, the server is behind a home router: Asterisk is told its public address for
+# anything outside that range, and boxes are pointed at the domain name instead of the
+# address, because a home address changes.
+LOCAL_NET = [n.strip() for n in os.environ.get("CURLYLINE_LOCAL_NET", "").split(",") if n.strip()]
+
+
+def nat_lines():
+    """Extra transport settings for a server behind a home router; empty on a cloud server."""
+    if not LOCAL_NET:
+        return ""
+    return "".join(f"local_net={n}\n" for n in LOCAL_NET) + \
+        f"external_media_address={PUBLIC_IP}\nexternal_signaling_address={PUBLIC_IP}\n"
 
 def _send_admin_email(subject, body):
     # Same Gmail-API path as scripts/monitor.py; file must be group-readable by
@@ -122,7 +135,7 @@ def now_ts():
 # ============================================================
 PROVISION_CONFIG_PATH = DATA_DIR / "provision-config.json"
 PROVISION_DEFAULTS = {
-    "sip_server": PUBLIC_IP,
+    "sip_server": DOMAIN if LOCAL_NET else PUBLIC_IP,
     # Stable base URL the boxes are told to phone home to (P237). Change this
     # (server-side) to migrate to a different server/domain — boxes pick it up
     # on their next check-in. Prefer a stable DNS name so future moves are DNS-only.
