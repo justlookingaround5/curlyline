@@ -204,6 +204,18 @@ def snooze_checker():
         except Exception:
             pass
 
+import clalert  # noqa: E402
+clalert.register(app, req_admin)
+
+# Created by scripts/init-db.py; present until the installer-made admin password is replaced.
+FIRST_LOGIN_MARKER = DATA_DIR / "first-login-pending"
+
+
+@app.get("/api/setup-status")
+def setup_status(user=Depends(req_admin)):
+    return {"must_change_password": FIRST_LOGIN_MARKER.exists(), "alerts_configured": clalert.configured()}
+
+
 import clpeer  # noqa: E402
 clpeer.register(app, req_admin, apply_config, _client_ip, get_user)
 
@@ -360,6 +372,8 @@ def change_password(req: PasswordReq, request: Request, user=Depends(get_user)):
         # A password change signs out every OTHER device; the one making the change stays in.
         db.execute("DELETE FROM sessions WHERE username=? AND token!=?", (user["username"], token_hash(token)))
         db.commit()
+        if user["role"] == "admin":
+            FIRST_LOGIN_MARKER.unlink(missing_ok=True)
         return {"ok": True}
     finally:
         db.close()

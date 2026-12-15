@@ -84,8 +84,17 @@ def nat_lines():
         f"external_media_address={PUBLIC_IP}\nexternal_signaling_address={PUBLIC_IP}\n"
 
 def _send_admin_email(subject, body):
-    # Same Gmail-API path as scripts/monitor.py; file must be group-readable by
-    # the asterisk user (640) since CL-06 dropped the app off root.
+    # Routes set up in the admin app (Settings, Alerts): a push notification and/or SMTP email.
+    try:
+        import clalert
+        for route, ok, detail in clalert.send(subject, body):
+            if not ok:
+                print(f"admin alert by {route} failed: {detail}", flush=True)
+    except Exception as e:
+        print(f"admin alert failed: {e}", flush=True)
+    # Older route: Gmail API credentials in data/gmail-oauth.json, if present.
+    if not GMAIL_CONFIG.exists():
+        return
     try:
         cfg = json.loads(GMAIL_CONFIG.read_text())
         data = urllib.parse.urlencode({
@@ -184,6 +193,9 @@ def load_provision_config():
     # Generate a provisioning token on first use so the secure path is never empty.
     if not cfg.get("provision_token"):
         cfg["provision_token"] = secrets.token_urlsafe(24)
+        if cfg.get("default_admin_pw") == PROVISION_DEFAULTS["default_admin_pw"]:
+            # New server: never leave the fallback box password on a published placeholder.
+            cfg["default_admin_pw"] = "Cl" + secrets.token_urlsafe(9) + "7x"
         save_provision_config(cfg)
     return cfg
 

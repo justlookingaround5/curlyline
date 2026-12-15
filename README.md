@@ -8,7 +8,7 @@ If you have seen kids' landline services such as Tin Can, this is the same idea 
 
 This is the code behind one family's working system, published as a **reference implementation**.
 
-**No help is offered.** There is no support, no issue tracker, and no promise that questions, pull requests or emails will be answered. Take it, fork it, and make it yours.
+**No help is offered.** There is no support, no issue tracker, and no promise that questions, pull requests or emails will be answered. The [Discussions](https://github.com/justlookingaround5/curlyline/discussions) tab is open for people who run it to help each other; the author does not answer there. Take it, fork it, and make it yours.
 
 The code runs one real system every day. Expect to read code, and expect to adapt it. What has and has not been tested is listed in [docs/TESTING.md](docs/TESTING.md).
 
@@ -108,7 +108,7 @@ Two families who each run their own CurlyLine can let chosen phones call each ot
 ## Known rough edges
 
 - The SIP trunk is configured by editing one database row; there is no screen for it.
-- Alert email uses the Gmail API with an OAuth refresh token. Swapping in SMTP means editing one function in `clcore.py` and one in `scripts/monitor.py`.
+- Alerts go to a push notification address (ntfy, Slack, Discord, Google Chat) or to email through any ordinary mail account. Set them up in the admin app under Settings, Alerts. Nothing is sent until you do.
 - Scripts assume the install lives at `/opt/curlyline`.
 - The box configuration template has been bench-tested on specific firmware versions noted in `clprovision.py`. Grandstream setting numbers differ between hardware generations; verify on a spare box before trusting a change.
 - Grandstream firmware and configuration templates are not included. Get them from Grandstream.

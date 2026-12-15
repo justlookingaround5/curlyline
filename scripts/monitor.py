@@ -109,6 +109,14 @@ def alert(subject, body):
     log(f'ALERT: {subject} — {body[:80]}')
     post_webhook(f'CurlyLine: {subject}\n{body}')
     send_email(f'CurlyLine: {subject}', body)
+    # Routes set up in the admin app (Settings, Alerts).
+    try:
+        sys.path.insert(0, '/opt/curlyline')
+        import clalert
+        for route, ok, detail in clalert.send(f'CurlyLine: {subject}', body):
+            log(f'alert by {route}: ' + ('sent' if ok else f'failed: {detail}'))
+    except Exception as e:
+        log(f'alert routes failed: {e}')
 
 def get_endpoint_status():
     out = subprocess.run(['asterisk','-rx','pjsip show endpoints'],

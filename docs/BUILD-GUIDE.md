@@ -137,7 +137,7 @@ systemctl restart asterisk
 
 Run `scripts/doctor.sh` to check the result.
 
-In the admin app's box settings, change the fallback box password before you set up your first box.
+The fallback box password is made at random when the server is installed. You can see or change it in the admin app's box settings.
 
 ## 7. Scheduled jobs
 
@@ -148,7 +148,7 @@ cp deploy/logrotate-ata /etc/logrotate.d/curlyline-atas
 systemctl restart rsyslog
 ```
 
-Alert and backup email is optional. To enable it, create `data/gmail-oauth.json` (mode 600) with `client_id`, `client_secret`, `refresh_token`, `from`, `to`, and optionally `backup_to`, from a Google Cloud OAuth client with the Gmail send scope. Without the file, the scripts log locally and skip email.
+Alerts are optional and are set up in the admin app under Settings, Alerts. The easiest route is a push notification: install the free ntfy app on your phone, subscribe to a topic name nobody could guess, and enter `https://ntfy.sh/<that-topic>`. Email works through any ordinary mail account (for Gmail: `smtp.gmail.com`, port 587, and an app password). The settings are kept in `data/alerts.json`. The older Gmail API route (`data/gmail-oauth.json`) still works if that file exists.
 
 ## 8. First phones
 

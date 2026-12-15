@@ -8,6 +8,7 @@ Refresh the golden files after an INTENDED generator change:
 Everything runs against a throwaway SQLite fixture in a temp dir; CURLYLINE_* env vars point
 every path there, so the live database and /etc/asterisk are never touched.
 """
+import pathlib
 import os
 import sys
 import shutil
@@ -545,6 +546,44 @@ class RouteGuards(unittest.TestCase):
 def load_tests(loader, tests, pattern):
     return tests
 
+
+
+class AlertsAndFirstRun(unittest.TestCase):
+    def test_alert_settings_validate_and_roundtrip(self):
+        import clalert
+        self.assertIsNotNone(clalert.validate({"push_url": "http://ntfy.sh/x"}))
+        self.assertIsNotNone(clalert.validate({"email_to": "a@b.c"}))
+        self.assertIsNone(clalert.validate({"push_url": "https://ntfy.sh/x"}))
+        old = clalert.ALERTS_FILE
+        clalert.ALERTS_FILE = pathlib.Path(tempfile.mkdtemp()) / "alerts.json"
+        try:
+            self.assertFalse(clalert.configured())
+            self.assertEqual(clalert.send("s", "b"), [])
+            clalert.save({"push_url": "https://ntfy.sh/x", "junk": "dropped"})
+            self.assertTrue(clalert.configured())
+            self.assertNotIn("junk", clalert.load())
+            self.assertEqual(oct(clalert.ALERTS_FILE.stat().st_mode)[-3:], "600")
+        finally:
+            clalert.ALERTS_FILE = old
+
+    def test_alert_failure_is_reported_not_raised(self):
+        import clalert
+        cfg = dict.fromkeys(clalert.FIELDS, "")
+        cfg["push_url"] = "https://127.0.0.1:1/nothing-listens-here"
+        res = clalert.send("s", "b", cfg)
+        self.assertEqual([(r, ok) for r, ok, _ in res], [("notification", False)])
+
+    def test_new_server_gets_a_random_fallback_box_password(self):
+        import clcore
+        old = clcore.PROVISION_CONFIG_PATH
+        clcore.PROVISION_CONFIG_PATH = pathlib.Path(tempfile.mkdtemp()) / "provision-config.json"
+        try:
+            pw = clcore.load_provision_config()["default_admin_pw"]
+            self.assertNotEqual(pw, clcore.PROVISION_DEFAULTS["default_admin_pw"])
+            self.assertGreaterEqual(len(pw), 12)
+            self.assertEqual(clcore.load_provision_config()["default_admin_pw"], pw)
+        finally:
+            clcore.PROVISION_CONFIG_PATH = old
 
 if __name__ == "__main__":
     try:

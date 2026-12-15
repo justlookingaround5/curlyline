@@ -43,6 +43,7 @@ Claude will install everything, which takes about ten minutes, and then guide yo
 - **Updates:** `sudo /opt/curlyline/scripts/update.sh` on the server, or ask Claude to run it.
 - **Backups:** made on the server every night. Copy them somewhere else now and then. See `BACKUP-RESTORE.md`.
 - **Health check:** `sudo /opt/curlyline/scripts/doctor.sh`.
+- **Alerts:** in the admin app, Settings, Alerts. Until you set one up, nobody is told when a phone goes offline.
 - **Something is not working:** see `TROUBLESHOOTING.md`.
 - **Changed your mind:** `sudo /opt/curlyline/scripts/uninstall.sh --yes` removes it and saves a final backup first.
 

@@ -33,6 +33,7 @@ def main():
     db.commit()
     db.close()
     clcore.get_db().close()   # runs the in-app migrations (extra tables and columns)
+    (clcore.DATA_DIR / "first-login-pending").write_text("The admin is still using the password made at install.\n")
     print(f"Database created at {clcore.DB_PATH}")
     print("Admin login:  admin")
     print(f"Password:     {password}   (shown once; change it in the app)")

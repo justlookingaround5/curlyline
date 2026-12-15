@@ -220,7 +220,7 @@ function toast(msg,kind){
 // if /api/bootstrap isn't there (older server) so an upgrade can never strand the app.
 async function loadAll(){
   const b=await api('/bootstrap');
-  if(b){applyBootstrap(b);render();return}
+  if(b){applyBootstrap(b);render();loadSetup();return}
   await loadAllLegacy();
 }
 function applyBootstrap(b){
@@ -625,7 +625,8 @@ function renderHome(){
   // Family-only warmth: a first-name greeting + a coil-cord divider (motif as a throughline).
   const greeting=!isAdmin?h('div',{className:'greet'},h('h2',null,'Hi '+((S.user.name||'').trim().split(' ')[0]||'there')+' 👋')):null;
   const coilDiv=!isAdmin?h('div',{className:'coil-divider','aria-hidden':'true'}):null;
-  return h('div',{className:'page fade-in'},greeting,welcome,staleBanner,banner,renderSetupChecklist(),...sections,coilDiv,note911);
+  const pwBanner=(S.setup&&S.setup.must_change_password)?h('div',{className:'banner',style:{cursor:'pointer'},onClick:()=>{S.firstPw={current:'',new_pw:'',confirm:'',err:''};S.modal='firstpw';render()}},h('span',{className:'banner-icon'},'🔑'),h('span',null,'You are still using the installer’s password. Tap to choose your own.')):null;
+  return h('div',{className:'page fade-in'},greeting,welcome,staleBanner,pwBanner,banner,renderSetupChecklist(),...sections,coilDiv,note911);
 }
 
 function renderConnections(){
@@ -866,6 +867,12 @@ function renderSettings(){
         h('div',{style:{display:'flex',alignItems:'center',gap:'8px',marginTop:'6px'}},
           h('span',{style:{fontSize:'11px',color:'var(--textDim)'}},'Family:'),
           familyDropdown(u.family_id||'',fid=>updateUserFamily(u.username,fid)))))),
+    section('alerts','Alerts',(S.alerts&&S.alerts.configured)?'(on)':'(off)',
+      [h('button',{className:'btn btn-sm btn-primary',onClick:openAlerts},(S.alerts&&S.alerts.configured)?'Change':'Set up')],
+      ()=>[h('div',{style:{fontSize:'13px',color:'var(--textDim)'}},(S.alerts&&S.alerts.configured)
+        ?'Sending to: '+[S.alerts.push_url?'a notification address':null,S.alerts.email_to||null].filter(Boolean).join(' and ')+'.'
+        :'Nobody is told when a phone goes offline or a certificate is about to expire.'),
+        (S.alerts&&S.alerts.configured)?h('button',{className:'btn btn-sm btn-ghost',style:{marginTop:'8px'},onClick:async()=>{const t=await api('/alert-settings/test',{method:'POST'});toast(t&&t.ok?'Test sent.':'The test did not go through.',t&&t.ok?'ok':undefined)}},'Send a test'):null]),
     // Line Requests
     section('requests','Line Requests',(()=>{const n=S.lineRequests.filter(r=>r.status==='pending').length;return n?'('+n+' new)':''})(),
       [h('button',{className:'btn btn-sm btn-ghost',onClick:copyInviteLink},'📋 Copy Link')],
@@ -957,6 +964,44 @@ function printCallingCard(){
   window.print();
 }
 
+// ---- First sign-in password and alert settings ----
+async function loadSetup(){
+  const [st,al]=await Promise.all([api('/setup-status'),api('/alert-settings')]);
+  if(st)S.setup=st;if(al)S.alerts=al;
+  if(st&&st.must_change_password&&!S.firstPwSkipped&&!S.modal){S.firstPw={current:'',new_pw:'',confirm:'',err:''};S.modal='firstpw'}
+  render();
+}
+async function submitFirstPw(){
+  const f=S.firstPw;
+  if(f.new_pw.length<8){f.err='Use at least 8 characters.';render();return}
+  if(f.new_pw!==f.confirm){f.err='The two new passwords do not match.';render();return}
+  const r=await api('/me/password',{method:'PUT',body:JSON.stringify({current_password:f.current,new_password:f.new_pw})});
+  if(!r){f.err='That did not work. Check the current password (the one the installer printed).';render();return}
+  S.modal=null;S.firstPw=null;toast('Password changed. On the server you can now delete /root/curlyline-first-login.txt','ok');loadSetup();
+}
+function openAlerts(){
+  const a=S.alerts||{};
+  openForm({title:'Alerts',
+    hint:'Get a message when a phone has been offline for an hour or the server needs attention. Easiest: install the free “ntfy” app on your phone, subscribe to a topic name nobody could guess, and enter https://ntfy.sh/that-topic below. Email is optional and needs an ordinary mail account.',
+    fields:[
+      {key:'push_url',label:'Notification address (ntfy, Slack, Discord or Google Chat)',value:a.push_url,placeholder:'https://ntfy.sh/a-name-nobody-could-guess'},
+      {key:'email_to',label:'Email alerts to (optional)',value:a.email_to,placeholder:'you@example.com'},
+      {key:'smtp_host',label:'Mail server',value:a.smtp_host,placeholder:'smtp.gmail.com'},
+      {key:'smtp_port',label:'Mail server port',value:a.smtp_port,placeholder:'587'},
+      {key:'smtp_user',label:'Mail account name',value:a.smtp_user,placeholder:'you@gmail.com'},
+      {key:'smtp_pass',label:a.smtp_pass_set?'Mail account password (leave empty to keep the saved one)':'Mail account password (for Gmail, an “app password”)',value:''}],
+    submit:'Save and send a test',
+    onSubmit:async v=>{
+      const saved=await api('/alert-settings',{method:'PUT',body:JSON.stringify(v)});
+      if(!saved)return;
+      S.alerts=saved;S.modal=null;S.form=null;render();
+      if(!saved.configured){toast('Alerts are off.','info');loadSetup();return}
+      const t=await api('/alert-settings/test',{method:'POST'});
+      if(t&&t.ok)toast('Test sent. Check your phone or inbox.','ok');
+      else if(t)toast('The test did not go through by '+t.results.filter(x=>!x.ok).map(x=>x.route+' ('+x.detail+')').join(', '));
+      loadSetup();
+    }});
+}
 // ---- Add-a-phone wizard, live box status and the first-run checklist ----
 function suggestExt(famId){
   const used=new Set(S.phones.map(p=>p.id));
@@ -1041,6 +1086,7 @@ function renderSetupChecklist(){
     ['See the phone come online',real.some(p=>p.status==='online'),null,null],
     ['Add a second phone',real.length>=2,'Add a phone',openPhoneWizard],
     ['Make a test call between them',(S.calls||[]).length>0,null,null],
+    ['Turn on alerts, so you hear when a phone goes offline',!S.setup||S.setup.alerts_configured,'Set up',openAlerts],
   ];
   if(steps.every(x=>x[1])){return null}
   const next=steps.findIndex(x=>!x[1]);
@@ -1049,7 +1095,7 @@ function renderSetupChecklist(){
     ...steps.map((x,i)=>h('div',{style:{display:'flex',alignItems:'center',gap:'10px',padding:'8px 0',borderBottom:i<steps.length-1?'1px solid var(--border)':'none',opacity:x[1]?'.6':'1'}},
       h('span',null,x[1]?'✅':(i===next?'👉':'○')),
       h('span',{style:{flex:'1',fontSize:'14px',textDecoration:x[1]?'line-through':'none'}},x[0]),
-      (!x[1]&&x[2]&&(i===next||(real.length>=1&&x[3]===openPhoneWizard)))?h('button',{className:'btn btn-sm '+(i===next?'btn-primary':'btn-ghost'),onClick:x[3]},x[2]):null)),
+      (!x[1]&&x[2]&&(i===next||x[3]===openAlerts||(real.length>=1&&x[3]===openPhoneWizard)))?h('button',{className:'btn btn-sm '+(i===next?'btn-primary':'btn-ghost'),onClick:x[3]},x[2]):null)),
     h('div',{style:{fontSize:'12px',color:'var(--textDim)',marginTop:'8px'}},'Phones in the same family can call each other straight away. Phones in different families need a connection, on the Connect tab.'));
 }
 function kvRow(label,val,mono){
@@ -1203,6 +1249,17 @@ function renderModal(){
           api('/pstn/forwards',{method:'POST',body:JSON.stringify({ext:ext.trim(),name,cell,family_id:familyId,callers:[...callers],inbound_exts:[...inbound]})})
             .then(r=>{if(r&&r.ok){S.modal=null;loadAll()}else alert('Could not add — check the extension is 3 unused digits, the number is 10 digits, and at least one caller is picked.')})
         }},'Add Contact')));
+  }
+  else if(S.modal==='firstpw'&&S.firstPw){
+    const f=S.firstPw;const inp=(k,ph)=>h('input',{className:'input',type:'password','aria-label':ph,placeholder:ph,style:{marginTop:'8px'},value:f[k],onInput:e=>{f[k]=e.target.value}});
+    content=h('div',{className:'modal'},
+      h('h2',null,'Choose your own password'),
+      h('p',{style:{fontSize:'13px',color:'var(--textDim)',margin:'0 0 4px'}},'You are signed in with the password the installer made. It is also saved in a file on the server, so replace it now.'),
+      inp('current','Current password (from the installer)'),inp('new_pw','New password'),inp('confirm','New password again'),
+      f.err?h('div',{role:'alert',style:{color:'var(--orange)',fontSize:'13px',margin:'8px 0 0'}},f.err):null,
+      h('div',{className:'modal-actions'},
+        h('button',{className:'btn btn-ghost',onClick:()=>{S.firstPwSkipped=true;S.modal=null;render()}},'Later'),
+        h('button',{className:'btn btn-primary',onClick:submitFirstPw},'Change password')));
   }
   else if(S.modal==='addphone'&&S.wiz){
     const w=S.wiz;const lab={fontSize:'12px',color:'var(--textDim)'};
