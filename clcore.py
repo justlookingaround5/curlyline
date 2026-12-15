@@ -47,6 +47,23 @@ CDR_TAIL_LINES = 5000   # newest rows parsed for the Calls tab; the file itself 
 DB_PATH = DATA_DIR / "curlyline.db"
 GMAIL_CONFIG = DATA_DIR / "gmail-oauth.json"
 
+def _load_config_file():
+    """Read config.env beside this file for any setting the environment does not already
+    give. The service gets these from systemd; this covers scripts run by hand or from cron,
+    so they can never fall back to the placeholder name and address."""
+    if os.environ.get("CURLYLINE_NO_CONFIG_FILE"):
+        return
+    try:
+        for line in (Path(__file__).resolve().parent / "config.env").read_text().splitlines():
+            key, sep, val = line.strip().partition("=")
+            if sep and key.startswith("CURLYLINE_"):
+                os.environ.setdefault(key, val)
+    except OSError:
+        pass
+
+
+_load_config_file()
+
 # Deployment identity: who this server is on the internet. Set these in the service
 # environment (see deploy/config.sample.env). The defaults are documentation-only values.
 PUBLIC_IP = os.environ.get("CURLYLINE_PUBLIC_IP", "203.0.113.10")

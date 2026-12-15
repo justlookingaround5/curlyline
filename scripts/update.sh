@@ -21,6 +21,7 @@ REPO="${CURLYLINE_REPO:-https://github.com/justlookingaround5/curlyline}"
 BRANCH="${CURLYLINE_BRANCH:-main}"
 [ "$(id -u)" = 0 ] || { echo "Run as root."; exit 1; }
 [ -f "$APP/config.env" ] || { echo "CurlyLine is not installed here."; exit 1; }
+[ ! -f "$APP/HAND-MANAGED" ] || { echo "This server is marked as managed by hand ($APP/HAND-MANAGED), so it is not updated automatically:"; cat "$APP/HAND-MANAGED"; exit 1; }
 command -v git >/dev/null || apt-get install -y -qq git >/dev/null
 
 HAVE="$(cut -d' ' -f1 "$APP/INSTALLED-VERSION" 2>/dev/null || true)"

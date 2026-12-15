@@ -25,6 +25,7 @@ os.environ["CURLYLINE_DATA_DIR"] = str(TMP / "data")
 os.environ["CURLYLINE_ASTERISK_DIR"] = str(TMP / "asterisk")
 os.environ["CURLYLINE_CDR_FILE"] = str(TMP / "Master.csv")
 # Pin the deployment identity so the snapshots match on a configured server too.
+os.environ["CURLYLINE_NO_CONFIG_FILE"] = "1"   # a configured server must not change the snapshots
 os.environ["CURLYLINE_PUBLIC_IP"] = "203.0.113.10"
 os.environ["CURLYLINE_DOMAIN"] = "example.com"
 os.environ.pop("CURLYLINE_APP_URL", None)
