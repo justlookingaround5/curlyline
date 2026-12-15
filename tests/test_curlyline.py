@@ -632,6 +632,9 @@ class ReviewFixes(unittest.TestCase):
             with self.assertRaises(HTTPException):
                 clpstn.normalize_cell(bad)
         self.assertEqual(clpstn.normalize_cell("(616) 555-0125"), "+16165550125")
+        for us in ("7875550123", "9395550123", "3405550123", "6715550123", "6705550123", "6845550123", "8085550123", "9075550123"):
+            self.assertTrue(clpstn.normalize_cell(us).startswith("+1"))     # territories, Hawaii, Alaska: all US
+            self.assertNotIn(us[:3], clpstn.NON_US_CA_AREA_CODES)
         self.assertIn("876", cldialplan.gen_extensions(self.db))      # and dial-9 screens them too
 
 class AlertsAndFirstRun(unittest.TestCase):

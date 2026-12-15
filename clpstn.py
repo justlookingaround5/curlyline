@@ -6,8 +6,11 @@ these names, so `import server; server.apply_config(db)` in ops scripts keeps wo
 from fastapi import HTTPException
 from clcore import (get_user_family_id, pstn_forward_exts)
 
-NON_US_CA_AREA_CODES = frozenset("""242 246 264 268 284 340 345 441 473 649 658 664 670 671 684 721 758 767 784
-787 809 829 849 868 869 876 939""".split())
+# Other COUNTRIES that share +1. US territories (Puerto Rico 787/939, US Virgin Islands 340,
+# Guam 671, Northern Marianas 670, American Samoa 684) are deliberately NOT here: a phone with
+# dial-out must be able to reach anyone in the United States.
+NON_US_CA_AREA_CODES = frozenset("""242 246 264 268 284 345 441 473 649 658 664 721 758 767 784
+809 829 849 868 869 876""".split())
 
 
 def alias_exts(db):
