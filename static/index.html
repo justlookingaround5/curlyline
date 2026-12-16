@@ -294,6 +294,7 @@ async function doLogin(u,p){
 }
 async function doLogout(){await api('/logout',{method:'POST'});S.token='';S.user=null;localStorage.removeItem('cl_token');render()}
 async function saveQH(pid){const edit=S.qhEdits[pid],orig=S.quietHours.find(q=>q.phone_id===pid);if(!edit||!orig)return;const timesChanged=(edit.start&&edit.start!==orig.start)||(edit.end&&edit.end!==orig.end);await api('/quiet-hours',{method:'PUT',body:JSON.stringify({phone_id:pid,enabled:edit.enabled!==undefined?edit.enabled:(timesChanged?true:orig.enabled),start:edit.start||orig.start,end:edit.end||orig.end})});delete S.qhEdits[pid];await loadAll();toast('Quiet hours saved','ok')}
+async function setQHThrough(pid,caller,on){await api('/quiet-hours/through',{method:'PUT',body:JSON.stringify({phone_id:pid,caller,on})});await loadAll()}
 async function toggleQH(pid){const orig=S.quietHours.find(q=>q.phone_id===pid);if(!orig)return;await api('/quiet-hours',{method:'PUT',body:JSON.stringify({phone_id:pid,enabled:!orig.enabled,start:orig.start,end:orig.end})});await loadAll()}
 async function ringPhone(p){
   const r=await api('/phones/'+p.id+'/ring',{method:'POST'});
@@ -795,6 +796,12 @@ function renderQuiet(){
             h('span',null,'to'),
             h('input',{type:'time',value:curEnd,onInput:e=>{if(!S.qhEdits[qh.phone_id])S.qhEdits[qh.phone_id]={};S.qhEdits[qh.phone_id].end=e.target.value;render()}}),
             h('button',{className:'btn btn-primary btn-sm',disabled:!dirty,style:dirty?null:{opacity:.5,cursor:'default'},onClick:()=>{if(dirty)saveQH(qh.phone_id)}},'Save'),
+          ):null,
+          (qh.enabled&&(qh.through||[]).length)?h('div',{style:{marginTop:'10px'}},
+            h('div',{style:{fontSize:'12px',color:'var(--textDim)',marginBottom:'4px'}},'Still rings during quiet hours:'),
+            ...qh.through.map(t=>h('label',{style:{display:'flex',alignItems:'center',gap:'8px',fontSize:'14px',padding:'4px 0'}},
+              h('input',{type:'checkbox',checked:!!t.on,onChange:e=>setQHThrough(qh.phone_id,t.id,e.target.checked)}),
+              h('span',null,t.name+(t.kind==='phone'?' ('+t.id+')':''))))
           ):null,
         );
       }),

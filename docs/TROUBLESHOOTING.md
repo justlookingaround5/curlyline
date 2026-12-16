@@ -21,7 +21,8 @@ Open the parent app and find the phone on the home screen.
 | "The number you dialed is not in service" | The two phones are not connected to each other, or the number is wrong | In the app, open Connect. Both families must approve a connection before calls work. |
 | It rings, they answer, and one side hears nothing | The home router is interfering with the call | Ask whoever runs the server to change that phone's connection setting (see `HANDSETS-AND-NETWORKS.md`). |
 | Calls drop after a few seconds or a few minutes | The same router interference | The same fix. Fixed wireless and cellular home internet cause this most often. |
-| The phone never rings, and the caller hears silence | The phone is snoozed, or it is in quiet hours | In the app, check the Ringing buttons on the home screen and the Quiet Hrs tab. |
+| The phone never rings, and the caller hears "quiet hours" or "do not disturb" | The phone is in quiet hours, or it is snoozed | In the app, check the Quiet Hrs tab and the Ringing buttons on the home screen. On the Quiet Hrs tab you can tick callers who should still ring during quiet hours. |
+| The caller hears "that phone is not connected to yours yet" | The two phones have not been connected | Connect them in the app. |
 | It worked yesterday and not today, in one house only | That house's internet address changed and the server blocked it by mistake | It normally clears by itself within 5 minutes. If not, ask whoever runs the server to check the block list. |
 | Nobody in any house can call | The server is down | Whoever runs the server: run the health check below. |
 | A cell phone number added in the app does not ring | Calls to outside numbers need a phone company account on the server | Ask whoever runs the server whether one is set up. |

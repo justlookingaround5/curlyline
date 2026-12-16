@@ -124,6 +124,15 @@ def gen_extensions(db):
 
     phone_map = {p["id"]: dict(p) for p in phones}
     qh_map = {q["phone_id"]: dict(q) for q in quiet_hours}
+    # Callers a parent has marked "still rings during quiet hours", per phone. Internal
+    # callers are stored by extension, approved outside callers by their last 10 digits.
+    # A row only ever takes effect for a caller who is ALSO allowed to ring that phone.
+    through = {}
+    try:
+        for r in db.execute("SELECT phone_id, caller FROM quiet_exceptions").fetchall():
+            through.setdefault(r["phone_id"], set()).add(r["caller"])
+    except Exception:
+        through = {}
     fam_tz = {f["id"]: ((f["timezone"] if "timezone" in f.keys() else None) or DEFAULT_TZ)
               for f in db.execute("SELECT * FROM families").fetchall()}
 
@@ -249,30 +258,38 @@ def gen_extensions(db):
             lines.append(f"exten => {pid},n,Hangup()")
             inbound_has_ok[pid] = False
         elif not allowed_callers and pid not in peer_callees:
-            lines.append(f"exten => {pid},1,Playback(ss-noservice)")
+            # A real number that nobody is connected to yet: say so, instead of the
+            # "not in service" recording that makes a child think the phone is broken.
+            lines.append(f"exten => {pid},1,Answer()")
+            lines.append(f"exten => {pid},n,Playback(curlyline-not-connected)")
             lines.append(f"exten => {pid},n,Hangup()")
             inbound_has_ok[pid] = False
         elif currently_snoozed:
-            lines.append(f"exten => {pid},1,Playback(silence/1)")
+            lines.append(f"exten => {pid},1,Answer()")
+            lines.append(f"exten => {pid},n,Playback(curlyline-do-not-disturb)")
             lines.append(f"exten => {pid},n,Hangup()")
             inbound_has_ok[pid] = False
         else:
             inbound_has_ok[pid] = True
             priority = 1
             for caller in allowed_callers:
-                lines.append(f'exten => {pid},{priority},GotoIf($["${{CHANNEL(endpoint)}}" = "{caller}"]?{GATED},{pid}-ok,1)')
+                # A caller marked "still rings during quiet hours" skips the time check.
+                entry = f"{pid}-ring" if (qh_enabled and caller in through.get(pid, ())) else f"{pid}-ok"
+                lines.append(f'exten => {pid},{priority},GotoIf($["${{CHANNEL(endpoint)}}" = "{caller}"]?{GATED},{entry},1)')
                 priority += 1
                 if caller in phone_map and phone_map[caller].get("webrtc"):
-                    lines.append(f'exten => {pid},{priority},GotoIf($["${{CHANNEL(endpoint)}}" = "{caller}-webrtc"]?{GATED},{pid}-ok,1)')
+                    lines.append(f'exten => {pid},{priority},GotoIf($["${{CHANNEL(endpoint)}}" = "{caller}-webrtc"]?{GATED},{entry},1)')
                     priority += 1
-            lines.append(f"exten => {pid},{priority},Playback(ss-noservice)")
-            lines.append(f"exten => {pid},{priority+1},Hangup()")
+            lines.append(f"exten => {pid},{priority},Answer()")
+            lines.append(f"exten => {pid},{priority+1},Playback(curlyline-not-connected)")
+            lines.append(f"exten => {pid},{priority+2},Hangup()")
 
             if qh_enabled:
                 qtz = fam_tz.get(phone_map[pid].get("family_id"), DEFAULT_TZ)
                 gated.append(f"exten => {pid}-ok,1,GotoIfTime({qh['end']}-{qh['start']},*,*,*,{qtz}?{pid}-ring,1)")
-                gated.append(f"exten => {pid}-ok,2,Playback(silence/1)")
-                gated.append(f"exten => {pid}-ok,3,Hangup()")
+                gated.append(f"exten => {pid}-ok,2,Answer()")
+                gated.append(f"exten => {pid}-ok,3,Playback(curlyline-quiet-hours)")
+                gated.append(f"exten => {pid}-ok,4,Hangup()")
             else:
                 gated.append(f"exten => {pid}-ok,1,Noop(No quiet hours)")
 
@@ -398,14 +415,17 @@ def gen_extensions(db):
                 f"exten => {key},n,Read(CLEXT,silence/1,3,,1,{3 if solo else 5})",
                 f"exten => {key},n(check),NoOp(Requested extension: ${{CLEXT}})",
             ]
+            def _entry(e, _l10=last10):
+                q_ = qh_map.get(e)
+                return f"{e}-ring" if (q_ and q_.get("enabled") and _l10 in through.get(e, ())) else f"{e}-ok"
             for e in allowed:
                 if inbound_has_ok.get(e):
-                    lines.append(f'exten => {key},n,GotoIf($["${{CLEXT}}" = "{e}"]?{GATED},{e}-ok,1)')
+                    lines.append(f'exten => {key},n,GotoIf($["${{CLEXT}}" = "{e}"]?{GATED},{_entry(e)},1)')
                 else:
                     # Exists but currently snoozed / unroutable: silent hangup, same as internal.
                     lines.append(f'exten => {key},n,GotoIf($["${{CLEXT}}" = "{e}"]?quiet,1)')
             if solo:
-                solo_tgt = f"{GATED},{solo}-ok,1" if inbound_has_ok.get(solo) else "quiet,1"
+                solo_tgt = f"{GATED},{_entry(solo)},1" if inbound_has_ok.get(solo) else "quiet,1"
                 lines.append(f'exten => {key},n,GotoIf($["${{CLEXT}}" = ""]?{solo_tgt})')
             lines += [
                 f'exten => {key},n,GotoIf($["${{CLPROMPTED}}" = "1"]?bye)',
@@ -416,7 +436,7 @@ def gen_extensions(db):
                 f"exten => {key},n,Hangup()",
             ]
         lines += [
-            "exten => quiet,1,Playback(silence/1)",
+            "exten => quiet,1,Playback(curlyline-do-not-disturb)",
             "exten => quiet,n,Hangup()",
             "exten => s,1,Hangup()",
             "exten => i,1,Hangup()",

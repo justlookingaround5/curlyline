@@ -157,7 +157,7 @@ class GeneratorBehaviour(unittest.TestCase):
         self.assertIn("exten => 777-ok,1,Noop(No quiet hours)", self.ext)
 
     def test_paused_contact_dead_ends(self):
-        self.assertIn("exten => 112,1,Playback(silence/1)", self.ext)   # snoozed forever
+        self.assertIn("exten => 112,n,Playback(curlyline-do-not-disturb)", self.ext)   # snoozed forever
         self.assertIn("exten => 778-ok,2,Set(CALLERID(num)=15555550100)", self.ext)  # live forward
 
     def test_dialout_only_for_flagged_boxes(self):
@@ -546,6 +546,70 @@ def load_tests(loader, tests, pattern):
     return tests
 
 
+
+
+class FriendlyMessagesAndQuietExceptions(unittest.TestCase):
+    """Callers hear why a call did not go through, and a parent can let chosen callers ring
+    a phone during its quiet hours."""
+
+    def setUp(self):
+        self.db = clcore.get_db()
+
+    def tearDown(self):
+        self.db.execute("DELETE FROM quiet_exceptions")
+        self.db.commit()
+
+    def test_refusals_say_why(self):
+        ext = cldialplan.gen_extensions(self.db)
+        self.assertIn("exten => 111-ok,3,Playback(curlyline-quiet-hours)", ext)   # quiet hours
+        self.assertIn("Playback(curlyline-not-connected)", ext)                   # not connected
+        self.assertIn("exten => 112,n,Playback(curlyline-do-not-disturb)", ext)   # snoozed
+        self.assertIn("exten => i,1,Playback(ss-noservice)", ext)                 # no such number
+
+    def test_marked_callers_skip_the_quiet_hours_check(self):
+        gate777 = 'exten => 111,2,GotoIf($["${CHANNEL(endpoint)}" = "777"]?curlyline-gated,111-%s,1)'
+        self.assertIn(gate777 % "ok", cldialplan.gen_extensions(self.db))
+        self.db.execute("INSERT INTO quiet_exceptions VALUES ('111','777'), ('111','5555550000')")
+        ext = cldialplan.gen_extensions(self.db)
+        self.assertIn(gate777 % "ring", ext)
+        # the approved outside caller, for the phone with quiet hours only
+        self.assertIn('"${CLEXT}" = "111"]?curlyline-gated,111-ring,1)', ext)
+        self.assertIn('"${CLEXT}" = "777"]?curlyline-gated,777-ok,1)', ext)
+        # everyone else is still checked against the clock
+        self.assertIn('exten => 111-ok,1,GotoIfTime(', ext)
+
+    def test_a_mark_never_lets_in_someone_who_is_not_allowed_to_call(self):
+        self.db.execute("INSERT INTO quiet_exceptions VALUES ('111','444'), ('111','5550001111')")
+        ext = cldialplan.gen_extensions(self.db)
+        self.assertNotIn('= "444"]?curlyline-gated,111-', ext)      # 444 is only pending
+        self.assertNotIn("wl5550001111", ext)
+
+    def test_api_only_accepts_callers_who_can_ring_the_phone(self):
+        import server
+        from fastapi import HTTPException
+        old = server.apply_config
+        server.apply_config = lambda *a, **k: None
+        try:
+            pat = {"username": "pat", "role": "parent", "family_id": "jones", "phones": []}
+            admin = {"username": "admin", "role": "admin", "family_id": "smith", "phones": []}
+            with self.assertRaises(HTTPException) as e:           # not pat's phone
+                server.update_qh_through(server.QHThroughReq(phone_id="111", caller="777", on=True), pat)
+            self.assertEqual(e.exception.status_code, 403)
+            with self.assertRaises(HTTPException) as e:           # 444 is not connected to 777
+                server.update_qh_through(server.QHThroughReq(phone_id="777", caller="444", on=True), pat)
+            self.assertEqual(e.exception.status_code, 400)
+            server.update_qh_through(server.QHThroughReq(phone_id="777", caller="111", on=True), pat)
+            server.update_qh_through(server.QHThroughReq(phone_id="111", caller="5555550000", on=True), admin)
+            rows = {r["phone_id"]: r for r in server.list_qh(admin)["quiet_hours"]}
+            self.assertEqual({t["id"] for t in rows["777"]["through"] if t["on"]}, {"111"})
+            self.assertEqual({t["id"] for t in rows["111"]["through"] if t["on"]}, {"5555550000"})
+            # pat sees only the jones family's own outside callers on the list
+            mine = {r["phone_id"]: r for r in server.list_qh(pat)["quiet_hours"]}
+            self.assertEqual({t["name"] for t in mine["777"]["through"] if t["kind"] == "number"}, {"Mom"})
+            server.update_qh_through(server.QHThroughReq(phone_id="777", caller="111", on=False), pat)
+            self.assertFalse(self.db.execute("SELECT 1 FROM quiet_exceptions WHERE phone_id='777'").fetchone())
+        finally:
+            server.apply_config = old
 
 
 class ReviewFixes(unittest.TestCase):

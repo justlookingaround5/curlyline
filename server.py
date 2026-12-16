@@ -280,6 +280,11 @@ class QHReq(BaseModel):
     start: str
     end: str
 
+class QHThroughReq(BaseModel):
+    phone_id: str
+    caller: str
+    on: bool
+
 class UserReq(BaseModel):
     username: str
     password: str
@@ -536,6 +541,7 @@ def del_phone(pid: str, user=Depends(req_admin)):
         db.execute("DELETE FROM phones WHERE id=?", (pid,))
         db.execute("DELETE FROM speed_dials WHERE target=?", (pid,))
         db.execute("DELETE FROM quiet_hours WHERE phone_id=?", (pid,))
+        db.execute("DELETE FROM quiet_exceptions WHERE phone_id=? OR caller=?", (pid, pid))
         db.execute("DELETE FROM connections WHERE phone_a=? OR phone_b=?", (pid, pid))
         db.execute("DELETE FROM snooze WHERE phone_id=?", (pid,))
         db.execute("DELETE FROM last_seen WHERE phone_id=?", (pid,))
@@ -1139,6 +1145,7 @@ def del_forward(ext: str, user=Depends(req_admin)):
         db.execute("DELETE FROM connections WHERE phone_a=? OR phone_b=?", (ext, ext))
         db.execute("DELETE FROM phones WHERE id=?", (ext,))
         db.execute("DELETE FROM quiet_hours WHERE phone_id=?", (ext,))
+        db.execute("DELETE FROM quiet_exceptions WHERE phone_id=? OR caller=?", (ext, ext))
         db.execute("DELETE FROM snooze WHERE phone_id=?", (ext,))
         # The inbound whitelist entry (if any) is managed separately on the Line tab.
         db.commit()
@@ -1269,6 +1276,7 @@ def del_contact(ext: str, user=Depends(get_user)):
         db.execute("DELETE FROM connections WHERE phone_a=? OR phone_b=?", (ext, ext))
         db.execute("DELETE FROM phones WHERE id=?", (ext,))
         db.execute("DELETE FROM quiet_hours WHERE phone_id=?", (ext,))
+        db.execute("DELETE FROM quiet_exceptions WHERE phone_id=? OR caller=?", (ext, ext))
         db.execute("DELETE FROM snooze WHERE phone_id=?", (ext,))
         purge_ext_from_whitelist(db, [ext])
         clpeer_forget_phone(db, ext)
@@ -1343,6 +1351,33 @@ def set_transport(pid: str, req: TransportReq, user=Depends(req_admin)):
 # ============================================================
 # Routes — Quiet Hours
 # ============================================================
+def _qh_through_candidates(db, phone_id, family_id=None):
+    """Who could be marked "still rings during quiet hours" for this phone: the phones
+    connected to it, and the approved outside callers allowed to ring it. family_id limits
+    outside callers to that family's own list (None = admin, no limit)."""
+    names = {p["id"]: p["name"] for p in db.execute("SELECT id, name FROM phones").fetchall()}
+    out, seen = [], set()
+    for c in db.execute(
+            "SELECT phone_a, phone_b FROM connections WHERE status='active' AND (phone_a=? OR phone_b=?)",
+            (phone_id, phone_id)).fetchall():
+        other = c["phone_b"] if c["phone_a"] == phone_id else c["phone_a"]
+        if other in names and other != phone_id and other not in seen:
+            seen.add(other)
+            out.append({"id": other, "name": names[other], "kind": "phone"})
+    try:
+        rows = db.execute("SELECT cell, name, family_id, allowed_exts FROM pstn_whitelist ORDER BY name").fetchall()
+    except Exception:
+        rows = []
+    for w in rows:
+        if family_id is not None and w["family_id"] != family_id:
+            continue
+        last10 = "".join(ch for ch in (w["cell"] or "") if ch.isdigit())[-10:]
+        exts = [e.strip() for e in (w["allowed_exts"] or "").split(",")]
+        if len(last10) == 10 and phone_id in exts and last10 not in seen:
+            seen.add(last10)
+            out.append({"id": last10, "name": w["name"] or last10, "kind": "number"})
+    return out
+
 @app.get("/api/quiet-hours")
 def list_qh(user=Depends(get_user)):
     db = get_db()
@@ -1353,11 +1388,22 @@ def list_qh(user=Depends(get_user)):
             my_family_id = get_user_family_id(user)
             visible_phone_ids = get_family_phone_ids(db, my_family_id) if my_family_id else list(user.get("phones", []))
         result = []
+        scope = None if user["role"] == "admin" else (get_user_family_id(user) or "")
+        through = {}
+        try:
+            for r in db.execute("SELECT phone_id, caller FROM quiet_exceptions").fetchall():
+                through.setdefault(r["phone_id"], set()).add(r["caller"])
+        except Exception:
+            pass
         for qh in db.execute("SELECT * FROM quiet_hours").fetchall():
             if qh["phone_id"] not in visible_phone_ids:
                 continue
             phone = db.execute("SELECT name FROM phones WHERE id=?", (qh["phone_id"],)).fetchone()
+            cands = _qh_through_candidates(db, qh["phone_id"], scope)
+            for c in cands:
+                c["on"] = c["id"] in through.get(qh["phone_id"], ())
             result.append({
+                "through": cands,
                 "phone_id": qh["phone_id"],
                 "enabled": bool(qh["enabled"]),
                 "start": qh["start"],
@@ -1389,6 +1435,34 @@ def update_qh(qh: QHReq, user=Depends(get_user)):
             "UPDATE quiet_hours SET enabled=?, start=?, end=? WHERE phone_id=?",
             (1 if qh.enabled else 0, qh.start, qh.end, qh.phone_id)
         )
+        db.commit()
+        apply_config(db)
+        return {"ok": True}
+    finally:
+        db.close()
+
+@app.put("/api/quiet-hours/through")
+def update_qh_through(req: QHThroughReq, user=Depends(get_user)):
+    """Mark (or unmark) one caller as still ringing this phone during its quiet hours.
+    Only someone already allowed to ring the phone can be marked; snooze still wins."""
+    db = get_db()
+    try:
+        scope = None
+        if user["role"] != "admin":
+            scope = get_user_family_id(user) or ""
+            family_phones = get_family_phone_ids(db, scope) if scope else list(user.get("phones", []))
+            if req.phone_id not in family_phones:
+                raise HTTPException(403, "Not your phone")
+        if not db.execute("SELECT 1 FROM quiet_hours WHERE phone_id=?", (req.phone_id,)).fetchone():
+            raise HTTPException(404, "No such phone")
+        if req.on:
+            if req.caller not in {c["id"] for c in _qh_through_candidates(db, req.phone_id, scope)}:
+                raise HTTPException(400, "That caller cannot ring this phone")
+            db.execute("INSERT OR IGNORE INTO quiet_exceptions (phone_id, caller) VALUES (?,?)",
+                       (req.phone_id, req.caller))
+        else:
+            db.execute("DELETE FROM quiet_exceptions WHERE phone_id=? AND caller=?",
+                       (req.phone_id, req.caller))
         db.commit()
         apply_config(db)
         return {"ok": True}

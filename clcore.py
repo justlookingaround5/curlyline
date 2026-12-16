@@ -279,6 +279,20 @@ def _ensure_session_schema():
         pass
 _ensure_session_schema()
 
+def _ensure_quiet_exception_schema():
+    # Additive: callers a parent lets ring through a phone's quiet hours.
+    try:
+        db = get_db()
+        try:
+            db.execute("CREATE TABLE IF NOT EXISTS quiet_exceptions (phone_id TEXT NOT NULL, "
+                       "caller TEXT NOT NULL, PRIMARY KEY (phone_id, caller))")
+            db.commit()
+        finally:
+            db.close()
+    except Exception:
+        pass
+_ensure_quiet_exception_schema()
+
 def _ensure_family_schema():
     # Additive: invite_code powers private-by-default pairing (families no longer browse the
     # whole directory); address is the service address for future E911 routing.

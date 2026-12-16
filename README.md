@@ -29,7 +29,8 @@ The code runs one real system every day. Expect to read code, and expect to adap
 
 - Three-digit extensions between houses, with no reach to the outside world by default.
 - Parent-approved connections: two phones can call each other only when both families agree. Families pair with a code before they can see or request each other's phones.
-- Quiet hours and snooze per phone.
+- Quiet hours and snooze per phone. A parent can choose callers who still ring through quiet hours.
+- A caller who cannot get through hears why in plain words: quiet hours, do not disturb, or not connected yet.
 - Optional inbound calls from approved cell numbers, and optional "dial 9" outbound calling for chosen phones (grandparents, for example).
 - A parent web app (installable on a phone's home screen) and an admin app.
 - Remote configuration of the adapter boxes, so you never need to visit a house after setup.
